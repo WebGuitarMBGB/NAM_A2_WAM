@@ -8,21 +8,6 @@ import PresetsPanel from './PresetsPanel.js';
 import RackDraftStore from './RackDraft.js';
 import {LocalPresetStore, RemotePresetStore, deleteLocalPresets} from './PresetStore.js';
 
-const MODEL_VARIANT_KEY = 'nam-a2-wam.model-variant';
-const AUTO_LEVEL_KEY = 'nam-a2-wam.auto-level';
-
-// Preferences a guest set in this browser (same keys as src/nam-wam/gui.js).
-function readLocalPreferences(storage = globalThis.localStorage) {
-  const preferences = {};
-  try {
-    const variant = storage.getItem(MODEL_VARIANT_KEY);
-    const autoLevel = storage.getItem(AUTO_LEVEL_KEY);
-    if (variant === 'full' || variant === 'lite') preferences.modelVariant = variant;
-    if (autoLevel === 'on' || autoLevel === 'off') preferences.autoLevel = autoLevel === 'on';
-  } catch { /* Storage can be unavailable in privacy modes. */ }
-  return preferences;
-}
-
 // Call before the plugin GUIs are created: they read their account stores
 // from NamPlugin.account / CabinetPlugin.account at initialization. Without
 // the Rails page (static distribution) there are no accounts and guests save
@@ -82,13 +67,12 @@ export function setupAccount({NamPlugin, CabinetPlugin, ModelFavorites, ImpulseR
     const presets = new PresetsPanel({account, remoteStore: presetStore, factoryStore, draftStore, watchRack,
       captureState, applyState, defaultState, suggestName, requestSignIn, report});
     deleteLocalPresets();
-    const importer = new LocalDataImport({account, localFavorites, readLocalPreferences, encodeAsset});
+    const importer = new LocalDataImport({account, localFavorites, encodeAsset});
     const reloadGuis = () => Promise.all(guis().map((gui) => gui.reloadAccountData?.()));
     // force: asked from Settings > Account rather than offered after sign-in.
     const offerImport = async ({force = false} = {}) => {
       const imported = await importer.offer({force});
-      if (!imported || !(imported.favorites || imported.preferences)) return imported;
-      await account.refresh(); // merged preferences
+      if (!imported?.favorites) return imported;
       await reloadGuis();
       report(`Imported ${imported.favorites} favorite(s) into your account.`);
       return imported;

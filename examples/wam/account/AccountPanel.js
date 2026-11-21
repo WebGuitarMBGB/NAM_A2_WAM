@@ -12,17 +12,14 @@ export const initials = (email = '') => {
 };
 
 const SYNCED = [['Presets', 'Every rack you save, with both chains and their pedals.'],
-  ['Favorites', 'NAM models and impulse responses marked with a star.'],
-  ['Amp preferences', 'A2 rendering mode and automatic level.']];
+  ['Favorites', 'NAM models and impulse responses marked with a star.']];
 
 const element = (tag, className = '', text = '') => Object.assign(document.createElement(tag), {className, textContent: text});
 
-// {favorites, preferences} from LocalDataImport -> one sentence.
+// {favorites} from LocalDataImport -> one sentence.
 export function importSummary(result) {
   if (!result) return '';
-  const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
-  const parts = [result.favorites && plural(result.favorites, 'favorite'), result.preferences && 'your amp preferences'].filter(Boolean);
-  return parts.length ? `Imported ${parts.join(', ')}.` : 'This browser has no guest data to import.';
+  return result.favorites ? `Imported ${result.favorites} favorite${result.favorites === 1 ? '' : 's'}.` : 'This browser has no guest data to import.';
 }
 
 export default class AccountPanel {
@@ -115,7 +112,7 @@ export default class AccountPanel {
     const browser = element('div', 'account-browser-data');
     const browserText = document.createElement('div');
     browserText.append(element('strong', '', 'This browser’s data'),
-      element('span', '', 'Copy the favorites and preferences saved here before you signed in. Local copies are kept.'));
+      element('span', '', 'Copy the favorites saved here before you signed in. Local copies are kept.'));
     const importButton = document.createElement('tl-button');
     importButton.setAttribute('size', 'sm');
     importButton.setAttribute('icon', 'copy');

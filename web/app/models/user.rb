@@ -1,5 +1,6 @@
 class User < ApplicationRecord
-  PREFERENCE_KEYS = %w[autoLevel modelVariant lastPresetId playAlong songPresets].freeze
+  # Amp variant and automatic level are not preferences: they belong to the rack state (presets, drafts).
+  PREFERENCE_KEYS = %w[lastPresetId playAlong songPresets].freeze
   # Play along (Tone): the last backing track (bundled, or one of the user's) and its settings, as numbers in their player ranges.
   PLAY_ALONG_TRACK_FORMAT = /\A(?:bt-[0-9a-f]{16}|upload-[1-9][0-9]*)\z/
   PLAY_ALONG_RANGES = { "rate" => 0.7..1.3, "volumeDb" => -60..6, "mix" => 0..1, "guitarPan" => -1..1 }.freeze
@@ -35,8 +36,6 @@ class User < ApplicationRecord
   # Whitelisted, type-checked preference values; unknown keys are ignored.
   def self.sanitize_preferences(values)
     values = values.to_h.stringify_keys.slice(*PREFERENCE_KEYS)
-    values.delete("autoLevel") unless [ true, false ].include?(values["autoLevel"])
-    values.delete("modelVariant") unless %w[full lite].include?(values["modelVariant"])
     values.delete("lastPresetId") unless valid_last_preset_id?(values.fetch("lastPresetId", false))
     if values.key?("playAlong")
       play_along = sanitize_play_along(values["playAlong"])

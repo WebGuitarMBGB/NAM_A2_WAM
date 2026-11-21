@@ -94,6 +94,8 @@ test('NAM GUI keeps calibration in amp settings and opens the model catalogue di
   assert.match(gui, /this\.controls\.autoLevel\.checked=\(await this\.node\.getState\(\)\)\.autoLevel!==false/u);
   assert.match(gui, /Auto level:/u);
   assert.match(gui, /this\.controls\.a2Variant\.value=\(await this\.node\.getState\(\)\)\.modelVariant/u);
+  // A2 variant and automatic level belong to the amp state (presets, drafts), never to a browser or account preference.
+  assert.doesNotMatch(gui, /nam-a2-wam\.(?:auto-level|model-variant)|preferences\?*\.write\('(?:autoLevel|modelVariant)'/u);
   assert.match(gui, /knobMarkup\('inputGain'/u);
   assert.match(gui, /knobMarkup\('outputGain'/u);
   assert.match(gui, /input\.ondblclick=/u);

@@ -125,39 +125,39 @@ test('local data import is offered once per account and sent in batches', async 
   const account = {user: {id: 5, email: 'a@example.com'}, api: {importLocalData: async (data) => { calls.push(data); return {}; }}};
   const localFavorites = {nam_model: {list: async () => Array.from({length: 12}, (_, index) => ({identity: `m${index}`, asset: {id: `m${index}`}}))},
     ir: {list: async () => [{identity: 'ir1', asset: {id: 'ir1'}}]}};
-  const importer = new LocalDataImport({account, localFavorites, readLocalPreferences: () => ({autoLevel: false}),
+  const importer = new LocalDataImport({account, localFavorites,
     encodeAsset: (asset) => ({...asset, encoded: true}), confirm: async (options) => { prompts.push(options); return true; },
     storage: {getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)}});
 
-  assert.deepEqual(await importer.offer(), {favorites: 13, preferences: true});
-  assert.match(prompts[0].message, /has 13 favorites, your level preferences saved/);
-  assert.deepEqual(calls[0], {preferences: {autoLevel: false}});
-  assert.deepEqual(calls.slice(1, 3).map((call) => call.favorites.length), [10, 3]);
-  assert.deepEqual(calls[1].favorites[0], {kind: 'nam_model', assetRef: 'm0', metadata: {id: 'm0', encoded: true}});
-  assert.equal(calls.length, 3, 'presets are never sent');
+  assert.deepEqual(await importer.offer(), {favorites: 13});
+  assert.match(prompts[0].message, /has 13 favorites saved/);
+  assert.deepEqual(calls.map((call) => call.favorites.length), [10, 3]);
+  assert.deepEqual(calls[0].favorites[0], {kind: 'nam_model', assetRef: 'm0', metadata: {id: 'm0', encoded: true}});
+  assert.equal(calls.length, 2, 'presets, amp variant and automatic level are never sent');
 
   assert.equal(await importer.offer(), null, 'offered only once per account');
   assert.equal(prompts.length, 1);
 
   // Settings > Account asks again on demand.
-  assert.deepEqual(await importer.offer({force: true}), {favorites: 13, preferences: true});
+  assert.deepEqual(await importer.offer({force: true}), {favorites: 13});
   assert.equal(prompts.length, 2);
 });
 
 test('a forced import of an empty browser reports zero counts without asking', async () => {
   const prompts = [];
   const importer = new LocalDataImport({account: {user: {id: 3, email: 'c@example.com'}, api: {importLocalData: async () => assert.fail('nothing to send')}},
-    localFavorites: {}, readLocalPreferences: () => ({}),
+    localFavorites: {},
     encodeAsset: (asset) => asset, confirm: async (options) => { prompts.push(options); return true; }, storage: null});
-  assert.deepEqual(await importer.offer({force: true}), {favorites: 0, preferences: false});
+  assert.deepEqual(await importer.offer({force: true}), {favorites: 0});
   assert.equal(await importer.offer(), null);
   assert.deepEqual(prompts, []);
 });
 
 test('the account section summarises an import in one sentence', () => {
   assert.equal(importSummary(null), '');
-  assert.equal(importSummary({favorites: 0, preferences: false}), 'This browser has no guest data to import.');
-  assert.equal(importSummary({favorites: 2, preferences: true}), 'Imported 2 favorites, your amp preferences.');
+  assert.equal(importSummary({favorites: 0}), 'This browser has no guest data to import.');
+  assert.equal(importSummary({favorites: 2}), 'Imported 2 favorites.');
+  assert.equal(importSummary({favorites: 1}), 'Imported 1 favorite.');
   assert.equal(initials('gui.besse@example.com'), 'GB');
   assert.equal(initials('solo@example.com'), 'SO');
 });
@@ -166,7 +166,7 @@ test('declining the import is remembered and sends nothing', async () => {
   const calls = [];
   const storage = new Map();
   const importer = new LocalDataImport({account: {user: {id: 9, email: 'b@example.com'}, api: {importLocalData: async (data) => calls.push(data)}},
-    localPresets: {available: true, all: async () => [{name: 'P', state: {}}]}, localFavorites: {}, readLocalPreferences: () => ({}),
+    localPresets: {available: true, all: async () => [{name: 'P', state: {}}]}, localFavorites: {},
     encodeAsset: (asset) => asset, confirm: async () => false,
     storage: {getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)}});
   assert.equal(await importer.offer(), null);

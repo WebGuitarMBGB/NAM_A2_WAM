@@ -9,8 +9,6 @@ const manifestUrl = new URL('./models-manifest.json', import.meta.url);
 const tone3000Origin = 'https://www.tone3000.com';
 const tone3000LogoUrl = new URL('./tone3000/TONE3000-logo.svg', import.meta.url).href;
 const maintainerStorageKey = 'nam-a2-wam.tone3000.maintainer-kind';
-const modelVariantStorageKey = 'nam-a2-wam.model-variant';
-const autoLevelStorageKey = 'nam-a2-wam.auto-level';
 const EQ_BANDS = [
   {index:1, name:'Low', type:'Low shelf', frequency:100, q:.71}, {index:2, name:'Mud', type:'Bell', frequency:250, q:1},
   {index:3, name:'Box', type:'Bell', frequency:650, q:1}, {index:4, name:'Presence', type:'Bell', frequency:1600, q:1},
@@ -457,12 +455,13 @@ class NamA2Gui extends HTMLElement {
     // A host may swap in account-backed favorites/preferences (NamPlugin.configureAccount).
     this.account = this.plugin.constructor.account || {};
     this.modelFavorites = this.account.favorites || new ModelFavorites();
+    // Variant and auto-level belong to this amp (rack state, saved with presets and drafts), not to a preference.
     this.controls.a2Variant.value=(await this.node.getState()).modelVariant||'full';
-    this.controls.a2Variant.onchange=async()=>{const variant=this.controls.a2Variant.value;try{localStorage.setItem(modelVariantStorageKey,variant);}catch{/* Keep the session preference even if persistence is unavailable. */}this.account.preferences?.write('modelVariant',variant);await this.node.setModelVariant(variant);};
+    this.controls.a2Variant.onchange=()=>this.node.setModelVariant(this.controls.a2Variant.value);
     this.controls.autoLevel.checked=(await this.node.getState()).autoLevel!==false;
-    this.controls.autoLevel.onchange=async()=>{const enabled=this.controls.autoLevel.checked;try{localStorage.setItem(autoLevelStorageKey,enabled?'on':'off');}catch{/* Keep the session preference even if persistence is unavailable. */}this.account.preferences?.write('autoLevel',enabled);await this.node.setAutoLevel(enabled);};
+    this.controls.autoLevel.onchange=()=>this.node.setAutoLevel(this.controls.autoLevel.checked);
     this.controls.calibrateLevel.onclick=()=>this.calibrateCurrentModelLevel();
-    this.controls.useMetadataLevel.onclick=async()=>{this.controls.useMetadataLevel.disabled=true;try{await this.node.useMetadataModelLevel();this.controls.autoLevel.checked=true;try{localStorage.setItem(autoLevelStorageKey,'on');}catch{/* Keep session state. */}this.account.preferences?.write('autoLevel',true);}catch(error){this.controls.status.classList.add('error');this.controls.status.textContent=`Level reset failed: ${error.message}`;}finally{this.controls.useMetadataLevel.disabled=false;}};
+    this.controls.useMetadataLevel.onclick=async()=>{this.controls.useMetadataLevel.disabled=true;try{await this.node.useMetadataModelLevel();this.controls.autoLevel.checked=true;}catch(error){this.controls.status.classList.add('error');this.controls.status.textContent=`Level reset failed: ${error.message}`;}finally{this.controls.useMetadataLevel.disabled=false;}};
     this.controls.search.oninput=()=>this.renderBrowser();
     this.controls.sourceTabs.forEach((button)=>button.onclick=()=>this.setSourceFilter(button.dataset.source));
     this.controls.factoryCategoryButtons.forEach((button)=>button.onclick=()=>this.setFactoryCategory(button.dataset.category));
@@ -866,7 +865,6 @@ class NamA2Gui extends HTMLElement {
     try {
       const result = await this.node.calibrateModelLevel();
       this.controls.autoLevel.checked = true;
-      try { localStorage.setItem(autoLevelStorageKey, 'on'); } catch { /* Keep session state. */ }
       if (result.clamped) this.controls.modelLevel.title += ' · target not reached: correction or peak limit';
       this.controls.calibrationStatus.textContent=result.clamped?'Calibration complete — level limited to preserve peak headroom.':'Calibrated with Funky-Guitar — target −24 dBFS.';
     } catch (error) {
