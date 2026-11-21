@@ -40,26 +40,23 @@ export class FxChainView {
     this.primaryAction.onclick=()=>this.gui?.editorPrimaryAction?.run();
     // The bypass badge sits under the title and subtitle, next to what it describes.
     titles.append(this.state);
-    const actions=element('div','fx-editor-actions');actions.append(this.primaryAction,close);
+    // Settings apply live and closing (cross, Escape) keeps them. Once the module differs from its state at
+    // opening, the Revert changes icon (undo, with a tooltip) appears left of the main button and brings that state back.
+    this.revertButton=attrs(element('tl-icon-button','fx-editor-revert'),{icon:'undo','aria-label':'Revert changes',title:'Revert changes: back to the settings at opening'});this.revertButton.hidden=true;
+    this.revertButton.onclick=()=>this.revertActive();
+    const actions=element('div','fx-editor-actions');actions.append(this.revertButton,this.primaryAction,close);
     // The module's picture, the same one as its rack card (model photo or plugin thumbnail).
     this.photo=attrs(element('img','fx-editor-photo'),{alt:''});this.photo.hidden=true;
     bar.append(this.photo,titles,actions);this.mount=element('div','fx-editor-mount');this.mount.id=`fx-editor-mount-${editorSequence}`;
     this.tabs=attrs(element('nav','fx-editor-tabs'),{role:'tablist','aria-label':'Editor sections'});this.tabs.hidden=true;
     const body=element('div','fx-editor-body');this.editorSides={input:this.createEditorSide('input'),output:this.createEditorSide('output')};
     body.append(this.editorSides.input.root,this.mount,this.editorSides.output.root);
-    // Settings apply live and closing keeps them. Once the module differs from its state at opening,
-    // the footer offers Revert changes (back to that state) and Keep changes (close).
-    this.footer=element('footer','fx-editor-footer');this.footer.hidden=true;
-    const revert=attrs(element('tl-button','','Revert changes'),{variant:'ghost',icon:'undo'}),keep=attrs(element('tl-button','','Keep changes'),{variant:'primary'});
-    const footerActions=element('div','fx-editor-footer-actions');footerActions.append(revert,keep);
-    this.footer.append(attrs(element('span','fx-editor-status','Modified since opening'),{role:'status'}),footerActions);
-    revert.onclick=()=>this.revertActive();keep.onclick=()=>this.close();
     // A module of a muted lane is not heard: say so above its GUI, with the lane's unmute (options.laneMuted / unmuteLane).
     this.laneNotice=attrs(element('div','fx-editor-muted'),{role:'status'});this.laneNotice.hidden=true;
     this.laneNoticeText=element('span');this.unmuteLane=attrs(element('tl-button','',''),{size:'sm',icon:'audio'});
     this.unmuteLane.onclick=async()=>{try{await this.options.unmuteLane?.();}catch(error){this.report(error.message,true);}this.syncLaneNotice();};
     this.laneNotice.append(icon('audio',14),this.laneNoticeText,this.unmuteLane);
-    this.dialog.append(bar,this.laneNotice,this.tabs,body,this.footer);document.body.append(this.dialog);
+    this.dialog.append(bar,this.laneNotice,this.tabs,body);document.body.append(this.dialog);
     // The cabinet GUI asks the host to apply AUTO/ON/BYPASS (cancelable event):
     // the chain decides the bypass and sends the new routing status back.
     this.mount.addEventListener('cabinet-routing-mode',event=>{if(event.target!==this.gui)return;event.preventDefault();this.chain.enqueue(()=>this.chain.applyRouting()).catch(error=>this.report(error.message,true));});
@@ -389,7 +386,7 @@ export class FxChainView {
   async checkDirty() {
     const serial=this.openSerial,id=this.activeId,snapshot=this.snapshot;if(!snapshot||!id)return;
     const current=await this.chain.captureEntry(id);if(serial!==this.openSerial||!current)return;
-    this.footer.hidden=FxChainView.settingsKey(current)===snapshot.key;
+    this.revertButton.hidden=FxChainView.settingsKey(current)===snapshot.key;
   }
   async revertActive() {
     const id=this.activeId,snapshot=this.snapshot;if(!id||!snapshot||this.reverting)return;
@@ -398,7 +395,7 @@ export class FxChainView {
     catch(error){this.report(error.message,true);}finally{this.reverting=false;}
   }
   close() {
-    this.openSerial++;this.activeId=null;this.snapshot=null;clearTimeout(this.dirtyTimer);this.footer.hidden=true;
+    this.openSerial++;this.activeId=null;this.snapshot=null;clearTimeout(this.dirtyTimer);this.revertButton.hidden=true;
     for(const gui of [...this.mount.children]){gui.setEditorVisible?.(false);this.parking.append(gui);}
     this.dialog.close();this.returnFocus?.focus();
   }
@@ -407,7 +404,7 @@ export class FxChainView {
     if(this.dialog.open)this.close();const serial=++this.openSerial;this.activeId=id;this.returnFocus=trigger;
     const e=this.chain.find(id);this.kicker.textContent=`Chain ${this.options.secondary?'B':'A'} · ${kindLabel(e)}`;
     this.toggleSide(null,false);this.gui=null;this.tabs.hidden=true;this.tabs.replaceChildren();this.primaryAction.hidden=true;this.photo.hidden=true;this.photo.removeAttribute('src');
-    this.snapshot=null;this.footer.hidden=true;
+    this.snapshot=null;this.revertButton.hidden=true;
     this.chain.captureEntry(id).then(value=>{if(serial===this.openSerial&&value)this.snapshot={value,key:FxChainView.settingsKey(value)};}).catch(error=>this.report(error.message,true));
     // Amp and cabinet editors fill the large frame (WAM amp sims too: their GUIs are fluid and would
     // collapse in a fit-content frame); a pedal GUI sizes the editor to itself.

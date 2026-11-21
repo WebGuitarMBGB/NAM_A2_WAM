@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {AudioLevel} from '../../examples/wam/AudioLevel.js';
 import {FxRack} from '../../examples/wam/FxRack.js';
 import {FxChain} from '../../examples/wam/FxChain.js';
@@ -303,6 +304,15 @@ test('editor Revert: captureEntry/restoreEntry bring back one module state, gain
  assert.equal(fx.wet.gain.value,1);assert.equal(fx.dry.gain.value,0);assert.equal(other.plugin.audioNode.state.value,5);
  snapshot.state.value=42;assert.equal(fx.plugin.audioNode.state.value,3);
  chain.destroy();
+});
+test('editor Revert is an icon left of the main button, shown only while the module differs from its state at opening',async()=>{
+ const source=await readFile(new URL('../../examples/wam/FxChainView.js',import.meta.url),'utf8');
+ assert.match(source,/element\('tl-icon-button','fx-editor-revert'\),\{icon:'undo','aria-label':'Revert changes',title:'Revert changes: [^']+'\}/u);
+ assert.match(source,/actions\.append\(this\.revertButton,this\.primaryAction,close\)/u);
+ assert.doesNotMatch(source,/Keep changes|fx-editor-footer|Modified since opening/u);
+ const view={openSerial:1,activeId:'fx',snapshot:{key:FxChainView.settingsKey({gain:1})},revertButton:{hidden:true},chain:{captureEntry:async()=>({gain:2})}};
+ await FxChainView.prototype.checkDirty.call(view);assert.equal(view.revertButton.hidden,false);
+ view.chain.captureEntry=async()=>({gain:1});await FxChainView.prototype.checkDirty.call(view);assert.equal(view.revertButton.hidden,true);
 });
 test('captureEntry records the state at call time even while the chain queue is busy',async()=>{
  const {chain,record}=await setup();const fx=await chain.insert(record);chain.setEntryGain(fx.id,'input',-3);
