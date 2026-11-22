@@ -412,6 +412,9 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 /* "3 takes ▾" (when there are unsaved takes), then the file name. */
 .track-clip-head { position: absolute; top: 1px; left: 4px; right: 6px; z-index: 2; display: flex; align-items: center; gap: 5px; min-width: 0; height: 12px; pointer-events: none; }
 .track-clip-name { min-width: 0; overflow: hidden; color: var(--tl-accent-muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+/* Only tracks you can record on keep the accent; the others read as neutral listening material. */
+.track-row:not(.recordable) .track-clip { background: var(--tl-surface-3); border-color: var(--tl-border); }
+.track-row:not(.recordable) .track-clip-name { color: var(--tl-text-muted); }
 .track-wave { position: absolute; inset: 13px 0 1px; }
 /* One overlay over the ruler and every track draws the playhead and the A/B lines without a break between
    rows. Same grid and lane inset as the rows; above the sticky ruler, and never in the way of a click. */

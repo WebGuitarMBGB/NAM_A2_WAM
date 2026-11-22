@@ -2,12 +2,13 @@
 // Kept independent of the audio engine and accounts; preference is browser-local.
 (() => {
   const key = 'nam-a2.appearance';
-  const choices = Object.freeze(['dark', 'light', 'warm', 'system']);
+  const choices = Object.freeze(['teal', 'dark', 'light', 'warm', 'system']);
+  const fallback = 'teal';
   const media = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
-  let preference = 'dark';
+  let preference = fallback;
   try { const saved = localStorage.getItem(key); if (choices.includes(saved)) preference = saved; } catch { /* Private/blocked storage: session-only. */ }
   const apply = () => {
-    const theme = preference === 'system' ? (media?.matches ? 'dark' : 'light') : preference;
+    const theme = preference === 'system' ? (media?.matches ? fallback : 'light') : preference;
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.themePreference = preference;
     globalThis.dispatchEvent(new CustomEvent('nam-appearance-change', {detail: {preference, theme}}));
@@ -21,7 +22,7 @@
   media?.addEventListener('change', () => { if (preference === 'system') apply(); });
   globalThis.addEventListener('storage', event => {
     if (event.key !== key && event.key !== null) return;
-    preference = choices.includes(event.newValue) ? event.newValue : 'dark'; apply();
+    preference = choices.includes(event.newValue) ? event.newValue : fallback; apply();
   });
   globalThis.NamAppearance = Object.freeze({choices, get preference() { return preference; }, set});
   apply();

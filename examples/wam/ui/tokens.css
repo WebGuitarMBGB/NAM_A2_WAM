@@ -105,6 +105,10 @@
   --tl-sidebar-width: 286px;
   --tl-topbar-height: 72px;
   --tl-focus-ring: 0 0 0 2px var(--tl-bg), 0 0 0 4px var(--tl-accent);
+
+  /* Waveforms: neutral for listening, accent kept for the tracks you can record on */
+  --tl-wave: var(--tl-text-muted);
+  --tl-wave-played: var(--tl-text-2);
 }
 
 /* Host appearance: shared semantic tokens also inherit into component shadows. */
@@ -137,4 +141,18 @@
   --tl-accent-muted: #4a657d; --tl-accent-muted-strong: #324e66; --tl-accent-muted-tint: #e1e7ec;
   --tl-topbar-bg: rgba(250,245,237,.96); --tl-workspace-header: rgba(250,245,237,.8);
   --tl-clip-bg: linear-gradient(90deg,#e3e8ed,#eff2f4); --tl-rack-bg: linear-gradient(145deg,#fffcf6,#eee5d8);
+}
+/* Teal: dark warm-neutral surfaces with a teal accent (after the IPTVnator website palette). */
+:root[data-theme="teal"] {
+  --tl-bg: #0a0a08; --tl-app-gradient: radial-gradient(circle at 55% -20%, #1a2321 0, #0d0d0b 36%, #0a0a08 76%);
+  --tl-surface-sunken: #080806; --tl-surface-0: #0e0e0c; --tl-surface-1: #121210; --tl-surface-2: #161613;
+  --tl-surface-3: #1a1a17; --tl-surface-4: #1e1e1a; --tl-surface-5: #22221e; --tl-surface-6: #2e2e28;
+  --tl-border-subtle: #22221e; --tl-border: #2e2e28; --tl-border-strong: #3a3a33; --tl-border-hover: #52524a;
+  --tl-text: #f0f0eb; --tl-text-1: #d4d4cc; --tl-text-2: #b0b0a6; --tl-text-muted: #8a8a80; --tl-text-faint: #6b6b62;
+  --tl-accent: #20a8a8; --tl-accent-hover: #38c4c4; --tl-on-accent: #0a0a08;
+  --tl-accent-glow: rgba(32, 168, 168, .6); --tl-accent-tint: #0f1c1b; --tl-accent-tint-strong: #132c2b; --tl-accent-border: #107070;
+  --tl-accent-muted: #6fa6a3; --tl-accent-muted-strong: #8ec4c1; --tl-accent-muted-tint: #152120;
+  --tl-glow-accent: 0 0 18px rgba(32, 168, 168, .1);
+  --tl-topbar-bg: rgba(12,12,10,.94); --tl-workspace-header: rgba(14,14,12,.7);
+  --tl-clip-bg: linear-gradient(90deg,#132826,#11201f); --tl-rack-bg: linear-gradient(145deg,rgba(28,28,25,.96),rgba(12,12,10,.98));
 }

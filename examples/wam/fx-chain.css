@@ -85,9 +85,9 @@
 .fx-endpoints:last-child .fx-endpoint::before { right: calc(100% + 1px); }
 .fx-chain:not(.is-routed) > .fx-slot:first-child > .fx-wire { left: -12px; }
 .fx-add { position: relative; display: grid; place-items: center; width: 25px; height: 25px; min-height: 0; padding: 0; border: 1px solid var(--tl-accent-border);
-  border-radius: 50%; color: var(--tl-accent); background: var(--tl-accent-tint); box-shadow: 0 0 10px rgba(199, 246, 91, .12);
+  border-radius: 50%; color: var(--tl-accent); background: var(--tl-accent-tint); box-shadow: 0 0 10px color-mix(in srgb, var(--tl-accent) 12%, transparent);
   cursor: pointer; transition: background .18s, color .18s, border-color .18s, transform .18s, box-shadow .18s; }
-.fx-add:hover { color: var(--tl-on-accent); border-color: var(--tl-accent); background: var(--tl-accent); box-shadow: 0 0 14px rgba(199, 246, 91, .35); transform: scale(1.08); }
+.fx-add:hover { color: var(--tl-on-accent); border-color: var(--tl-accent); background: var(--tl-accent); box-shadow: 0 0 14px color-mix(in srgb, var(--tl-accent) 35%, transparent); transform: scale(1.08); }
 .fx-add:focus-visible { outline: none; box-shadow: var(--tl-focus-ring); }
 /* Last slot → OUT: the wire fills the rest of the lane, then crosses the chain's right padding and the column gap. */
 .fx-output-link { position: relative; flex: 1 0 30px; height: 26px; }
@@ -137,7 +137,7 @@
 @media (hover: none) { .fx-route-action { opacity: 1; pointer-events: auto; } }
 .fx-route-gutter { position: relative; height: 40px; }
 .fx-route-cable { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
-.fx-route-cable path { fill: none; stroke: var(--tl-accent); stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 0 3px rgba(199, 246, 91, .4)); }
+.fx-route-cable path { fill: none; stroke: var(--tl-accent); stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--tl-accent) 40%, transparent)); }
 .fx-route-cable path.is-preview { stroke: var(--tl-text-muted); stroke-dasharray: 5 5; filter: none; }
 .fx-route-label { position: absolute; top: 5px; z-index: 1; max-width: 280px; height: 26px; min-height: 0; padding: 0 9px; overflow: hidden;
   border: 1px solid var(--tl-accent-border); border-radius: var(--tl-radius-sm); color: var(--tl-accent); background: var(--tl-accent-tint);

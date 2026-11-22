@@ -19,20 +19,20 @@ function boot({saved = null, dark = false, blocked = false} = {}) {
     storage(value) {context.dispatchEvent({type: 'storage', key: 'nam-a2.appearance', newValue: value});}};
 }
 test('appearance restores before main, defaults safely and validates values without storing invalid input', () => {
-  for (const saved of [null, 'bogus']) assert.equal(boot({saved}).root.dataset.theme, 'dark');
-  for (const saved of ['dark', 'light', 'warm']) assert.equal(boot({saved}).root.dataset.theme, saved);
+  for (const saved of [null, 'bogus']) assert.equal(boot({saved}).root.dataset.theme, 'teal');
+  for (const saved of ['dark', 'teal', 'light', 'warm']) assert.equal(boot({saved}).root.dataset.theme, saved);
   const {api, writes, root} = boot(); api.set('light'); assert.equal(root.dataset.theme, 'light');
   assert.deepEqual(writes, [['nam-a2.appearance', 'light']]);
   assert.throws(() => api.set('bogus'), /Unknown appearance/); assert.equal(writes.length, 1);
 });
 test('system mode follows OS changes; explicit choices stay fixed', () => {
-  const f = boot({saved: 'system', dark: true}); assert.equal(f.root.dataset.theme, 'dark');
+  const f = boot({saved: 'system', dark: true}); assert.equal(f.root.dataset.theme, 'teal');
   f.system(false); assert.equal(f.root.dataset.theme, 'light'); assert.equal(f.api.preference, 'system');
   f.api.set('warm'); f.system(true); assert.equal(f.root.dataset.theme, 'warm');
 });
 test('blocked storage still allows session selection; cross-tab reset uses default', () => {
   const f = boot({blocked: true}); f.api.set('warm'); assert.equal(f.root.dataset.theme, 'warm');
-  f.storage('light'); assert.equal(f.api.preference, 'light'); f.storage(null); assert.equal(f.root.dataset.theme, 'dark');
+  f.storage('light'); assert.equal(f.api.preference, 'light'); f.storage(null); assert.equal(f.root.dataset.theme, 'teal');
 });
 test('Appearance settings exposes labelled native choices and releases update listener', () => {
   const old = {document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener};
@@ -44,7 +44,7 @@ test('Appearance settings exposes labelled native choices and releases update li
     registerAppearance({addSection(value) {section = value;}}, api);
     const container = el('section'), dispose = section.render(container);
     const [label, select] = container.children[1].children;
-    assert.equal(label.htmlFor, select.id); assert.deepEqual(select.children.map(o => o.value), ['dark','light','warm','system']);
+    assert.equal(label.htmlFor, select.id); assert.deepEqual(select.children.map(o => o.value), ['teal','dark','light','warm','system']);
     select.value = 'warm'; select.onchange(); assert.equal(api.preference, 'warm');
     assert.equal(listeners.size, 1); dispose(); assert.equal(listeners.size, 0);
   } finally {globalThis.document = old.document; globalThis.addEventListener = old.add; globalThis.removeEventListener = old.remove;}
@@ -63,8 +63,8 @@ test('reduced-motion preference reaches host dialogs and shared shadow controls'
 test('lighter palette text, primary buttons and waveforms meet contrast targets', async () => {
   const css = await readFile(new URL('../../examples/wam/ui/tokens.css', import.meta.url),'utf8');
   const blocks = [...css.matchAll(/\{([^{}]*)\}/g)].map(m => Object.fromEntries([...m[1].matchAll(/(--tl-[\w-]+):\s*(#[a-f\d]{6})\s*;/gi)].map(v=>[v[1],v[2]])));
-  const light = blocks.find(b => b['--tl-bg'] === '#eef1f2'), warm = {...light,...blocks.find(b => b['--tl-bg'] === '#f1ece3')};
-  for (const palette of [light,warm]) {
+  const light = blocks.find(b => b['--tl-bg'] === '#eef1f2'), warm = {...light,...blocks.find(b => b['--tl-bg'] === '#f1ece3')}, teal = blocks.find(b => b['--tl-bg'] === '#0a0a08');
+  for (const palette of [light,warm,teal]) {
     for (const text of ['--tl-text','--tl-text-1','--tl-text-2','--tl-text-muted']) assert.ok(contrast(palette[text],palette['--tl-surface-1']) >= 4.5, text);
     assert.ok(contrast(palette['--tl-accent'],palette['--tl-on-accent']) >= 4.5);
     assert.ok(contrast(palette['--tl-accent-muted'],palette['--tl-surface-2']) >= 3);

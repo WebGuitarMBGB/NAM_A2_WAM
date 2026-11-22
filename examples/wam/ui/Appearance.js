@@ -4,7 +4,7 @@ export function registerAppearance(settings, appearance = globalThis.NamAppearan
     const heading = document.createElement('h3'); heading.textContent = 'Appearance';
     const label = document.createElement('label'); label.htmlFor = 'appearanceTheme'; label.textContent = 'Theme';
     const select = document.createElement('select'); select.id = 'appearanceTheme';
-    for (const [value, text] of [['dark', 'Dark'], ['light', 'Studio Light'], ['warm', 'Warm Studio'], ['system', 'Follow system']]) {
+    for (const [value, text] of [['teal', 'Teal'], ['dark', 'Lime'], ['light', 'Studio Light'], ['warm', 'Warm Studio'], ['system', 'Follow system']]) {
       const option = document.createElement('option'); option.value = value; option.textContent = text; select.append(option);
     }
     select.value = appearance.preference;

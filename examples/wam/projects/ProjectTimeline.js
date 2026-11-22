@@ -202,9 +202,12 @@ export class ProjectTimeline {
       return;
     }
     row.clipName.textContent = row.track.audio?.filename ?? 'Recording DI…';
-    // Canvas colours: --tl-accent-muted, then --tl-accent once played.
-    const colours = globalThis.getComputedStyle?.(row.wave);
-    row.renderer ??= this.createRenderer({container: row.wave, height: 46, waveColor: colours?.getPropertyValue('--tl-accent-muted').trim() || '#91a675', progressColor: colours?.getPropertyValue('--tl-accent').trim() || '#c7f65b',
+    // Canvas colours: accent on tracks you can record on, neutral elsewhere; brighter once played.
+    const colours = globalThis.getComputedStyle?.(row.wave), own = recordableTrack(row.track);
+    const colour = (name, fallback) => colours?.getPropertyValue(name).trim() || fallback;
+    row.renderer ??= this.createRenderer({container: row.wave, height: 46,
+      waveColor: own ? colour('--tl-accent-muted', '#91a675') : colour('--tl-wave', '#6f7773'),
+      progressColor: own ? colour('--tl-accent', '#c7f65b') : colour('--tl-wave-played', '#aab1ad'),
       cursorWidth: 0, fillParent: true, minPxPerSec: 0, normalize: true, autoScroll: false, autoCenter: false, hideScrollbar: true,
       interact: false, dragToSeek: false, barWidth: 2, barGap: 1, barRadius: 1});
     const {peaks, duration} = wave;
@@ -266,6 +269,7 @@ export class ProjectTimeline {
     if (!row) return;
     row.root.classList.toggle('selected', selected);
     row.root.classList.toggle('muted', track.mute);
+    row.root.classList.toggle('recordable', recordableTrack(track));
     row.root.setAttribute('aria-current', String(selected));
     row.name.textContent = track.name;
     for (const [control, label] of row.labels) control.setAttribute('aria-label', `${label} ${track.name}`);
