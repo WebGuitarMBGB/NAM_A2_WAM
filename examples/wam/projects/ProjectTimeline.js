@@ -9,7 +9,7 @@ import {LiveWaveform} from './recording/LiveWaveform.js';
 // owner reorders tracks by dragging their icon and name (or with Alt+Up/Down).
 // Dragging on the ruler draws the loop region (whole bars, Alt: exact
 // positions), shown on the ruler and across every lane; a click seeks.
-import {formatClock, instrumentLabel, originLabel, panLabel, recordableTrack, resizeLoop, rulerBars, snapLoop, usesTrackPreset, volumeLabel} from './ProjectsModel.js';
+import {formatClock, instrumentIcon, instrumentLabel, originLabel, panLabel, recordableTrack, resizeLoop, rulerBars, snapLoop, usesTrackPreset, volumeLabel} from './ProjectsModel.js';
 
 const element = (tag, className, properties = {}) => Object.assign(document.createElement(tag), {className, ...properties});
 // Pressing one of these in a track header works the control; anywhere else drags the track.
@@ -276,7 +276,7 @@ export class ProjectTimeline {
     row.menu?.setAttribute('label', `Track actions: ${track.name}`);
     row.meta.textContent = [originLabel(track), instrumentLabel(track.instrument), usesTrackPreset(track) && (this.presetName(track) || 'No preset')]
       .filter(Boolean).join(' · ');
-    row.icon.setAttribute('name', usesTrackPreset(track) ? 'guitar' : 'audio');
+    row.icon.setAttribute('name', instrumentIcon(track.instrument));
     for (const [key, button] of Object.entries(row.modes)) {
       button.classList.toggle('active', Boolean(track[key]));
       button.setAttribute('aria-pressed', String(Boolean(track[key])));

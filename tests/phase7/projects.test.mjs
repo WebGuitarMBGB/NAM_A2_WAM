@@ -1,13 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tempoLabel, barBeat, loopAround, loopFromBars, loopLabel, loopToBars, rememberLoop, rememberedLoop, snapLoop, clampBpm, initials, moveTrack, orderChanged, shareSummary, defaultTrackName, describeProject, formatClock, groupProjects, liveTrackId, nameFromFile, panLabel, presetFields, presetValue,
-  usesTrackPreset, originLabel, projectOptionLabel, rulerBars, timelineLength, toggleMonitoring, trackChanges, trackGain, volumeLabel, withInstrument}
+  usesTrackPreset, originLabel, projectOptionLabel, rulerBars, timelineLength, toggleMonitoring, trackChanges, trackGain, volumeLabel, withInstrument, INSTRUMENTS, instrumentIcon}
   from '../../examples/wam/projects/ProjectsModel.js';
 import {ProjectPlayer} from '../../examples/wam/projects/ProjectPlayer.js';
 import {TrackTones, needsTone} from '../../examples/wam/projects/TrackTones.js';
 import {ProjectsWorkspace, takeLinkedProject} from '../../examples/wam/projects/ProjectsWorkspace.js';
 import AccountApi from '../../examples/wam/account/api.js';
 import {RemotePresetStore} from '../../examples/wam/account/PresetStore.js';
+import {icons} from '../../examples/wam/ui/icons.js';
+
+test('every instrument has its own icon, and unknown instruments fall back to the waveform', () => {
+  assert.deepEqual(INSTRUMENTS.map(({id}) => instrumentIcon(id)), ['guitar', 'bass', 'vocals', 'drums', 'keys', 'waveform']);
+  for (const {icon} of INSTRUMENTS) assert.ok(icons[icon], icon);
+  assert.equal(instrumentIcon('theremin'), 'waveform');
+  assert.equal(instrumentIcon(undefined), 'waveform');
+});
 
 test('tempo is clamped to whole BPM between 30 and 300', () => {
   assert.deepEqual([clampBpm('96'), clampBpm(12), clampBpm(999), clampBpm(120.6), clampBpm('abc')], [96, 30, 300, 121, 120]);

@@ -3,8 +3,8 @@ import {FACTORY_PRESETS} from '../account/FactoryPresets.js';
 // Pure helpers of the Projects workspace (unit-tested under Node).
 export const BPM_RANGE = {min: 30, max: 300, default: 120};
 export const INSTRUMENTS = [
-  {id: 'guitar', label: 'Guitar'}, {id: 'bass', label: 'Bass'}, {id: 'vocals', label: 'Vocals'},
-  {id: 'drums', label: 'Drums'}, {id: 'keys', label: 'Keys'}, {id: 'other', label: 'Other'},
+  {id: 'guitar', label: 'Guitar', icon: 'guitar'}, {id: 'bass', label: 'Bass', icon: 'bass'}, {id: 'vocals', label: 'Vocals', icon: 'vocals'},
+  {id: 'drums', label: 'Drums', icon: 'drums'}, {id: 'keys', label: 'Keys', icon: 'keys'}, {id: 'other', label: 'Other', icon: 'waveform'},
 ];
 export const AUDIO_ACCEPT = '.mp3,.wav,.m4a,.aif,.aiff,.ogg,.flac,audio/*';
 
@@ -73,6 +73,7 @@ export const usesTrackPreset = (track) => ['personal', 'legacy'].includes(track.
 export const recordableTrack = (track) => Boolean(track) && track.origin === 'personal' && usesTrackPreset(track);
 export const originLabel = (track) => ({personal: 'Personal part', original: 'Accompaniment', stem: 'Separated stem', mix: 'Backing mix', legacy: 'Existing part'}[track.origin ?? 'legacy'] ?? 'Audio');
 export const instrumentLabel = (id) => INSTRUMENTS.find((entry) => entry.id === id)?.label ?? id;
+export const instrumentIcon = (id) => INSTRUMENTS.find((entry) => entry.id === id)?.icon ?? 'waveform';
 
 // Volume 0..100, 80 = 0 dB, 0.3 dB per step (TONELAB mockup); 0 is silence.
 export const volumeToDb = (volume) => (Number(volume) <= 0 ? -Infinity : (Number(volume) - 80) * 0.3);
