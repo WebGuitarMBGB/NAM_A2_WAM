@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {FxChainView} from '../../examples/wam/FxChainView.js';
 
 class Element {
- constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.attributes={};this.listeners={};}
+ constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.attributes={};this.listeners={};const classes=new Set();this.classList={toggle:(name,on)=>on?classes.add(name):classes.delete(name),contains:name=>classes.has(name)};}
  append(...children){for(const child of children){if(typeof child==='string')continue;child.parent=this;this.children.push(child);}}
  setAttribute(key,value){this.attributes[key]=value;}
  removeAttribute(key){delete this.attributes[key];}
@@ -17,16 +17,17 @@ class Element {
  focus(){}
 }
 function setup(){
- const previous=globalThis.document;globalThis.document={createElement:tag=>new Element(tag),body:new Element('body')};
+ const previous=globalThis.document,previousOption=globalThis.Option;globalThis.document={createElement:tag=>new Element(tag),body:new Element('body')};
+ globalThis.Option=class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}};
  const record={name:'Test delay',category:'delay',thumbnailUrl:'/test.png',entryUrl:'/test/index.js'};
  const entry={id:'same-slot',record,inputDb:-7,outputDb:2};const calls=[];
  const view=Object.assign(Object.create(FxChainView.prototype),{options:{},chain:{entries:[entry],registry:{records:[record]},find:()=>entry,
   insert:async(...args)=>calls.push(['insert',...args])},
   report:(...args)=>calls.push(['error',...args]),cards:new Map(),container:{querySelector:()=>null},open:async(...args)=>calls.push(['open',...args]),
   dialog:{open:true},activeId:entry.id});
- return {view,record,entry,calls,restore:()=>{globalThis.document=previous;}};
+ return {view,record,entry,calls,restore:()=>{globalThis.document=previous;globalThis.Option=previousOption;}};
 }
-function card(dialog){const item=dialog.querySelectorAll('article')[0];return {item,preview:item.children[0],insert:item.children[1],uri:item.children[2]};}
+function card(dialog){const item=dialog.querySelectorAll('article')[0];return {item,preview:item.children[0],uri:item.children[1],insert:item.children[2]};}
 test('catalog double-click and Insert share one guarded operation; URI double-click does not insert',async()=>{
  const f=setup();try{
   let resolve;f.view.chain.insert=(...args)=>{f.calls.push(['insert',...args]);return new Promise(done=>resolve=done);};
@@ -37,6 +38,18 @@ test('catalog double-click and Insert share one guarded operation; URI double-cl
   assert.deepEqual(f.calls,[['insert',f.record,'before-slot','after']]);
   assert.equal(dialog.emit('cancel').defaultPrevented,true);
   resolve();await pending;assert.equal(dialog.open,false);
+ }finally{f.restore();}
+});
+test('catalog category filter starts on All and shows only the picked category',()=>{
+ const f=setup();try{
+  const amp={name:'Test amp',category:'amplifier',thumbnailUrl:'/amp.png',entryUrl:'/amp/index.js'};f.view.chain.registry.records.push(amp,{name:'Tuner',category:'tuner',role:'tuner',entryUrl:'/t.js'});
+  const dialog=f.view.showMenu(null),filter=dialog.querySelectorAll('tl-segmented')[0],sections=dialog.querySelectorAll('section');
+  assert.deepEqual(filter.children.map(o=>[o.value,o.textContent,o.dataset.count]),[['all','All',undefined],['amplifier','Amps','1'],['delay','Delay','1']]);
+  assert.deepEqual(sections.map(s=>s.hidden),[undefined,undefined]);
+  filter.value='delay';filter.emit('change');
+  assert.deepEqual(sections.map(s=>[s.dataset.category,s.hidden]),[['amplifier',true],['delay',false]]);
+  assert.equal(dialog.querySelectorAll('div').find(d=>d.className==='fx-menu-catalog').classList.contains('is-filtered'),true);
+  filter.value='all';filter.emit('change');assert.deepEqual(sections.map(s=>s.hidden),[false,false]);
  }finally{f.restore();}
 });
 test('the GUI main action (amp: Change amp model) is the editor bar primary button',()=>{

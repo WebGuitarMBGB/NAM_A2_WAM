@@ -200,9 +200,13 @@
 .fx-gain-panel-body > tl-button { justify-self: center; }
 
 /* Insert / replace library (tl-modal wide, neutral surfaces with sage accents as in the mock-up). */
-.fx-menu.tl-modal { width: min(920px, calc(100vw - 32px)); border-color: var(--tl-border-strong); box-shadow: 0 35px 90px rgba(0, 0, 0, .68); }
+/* Fixed height whatever the category: header, intro and filter stay put, only the catalog scrolls. */
+.fx-menu.tl-modal { height: min(860px, calc(100dvh - 32px)); width: min(920px, calc(100vw - 32px)); border-color: var(--tl-border-strong); box-shadow: 0 35px 90px rgba(0, 0, 0, .68); }
 .fx-menu .tl-modal-header { background: var(--tl-surface-4); border-bottom-color: var(--tl-border); }
-.fx-menu .tl-modal-body { gap: 0; padding: 0; }
+.fx-menu.tl-modal[open] { display: flex; flex-direction: column; overflow: hidden; }
+.fx-menu .tl-modal-header { flex: none; }
+.fx-menu .tl-modal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; padding: 0; }
+.fx-menu .tl-modal-body > :not(.fx-menu-catalog) { flex: none; }
 .fx-menu-intro { display: flex; align-items: center; justify-content: space-between; gap: var(--tl-space-4); min-height: 66px; padding: 12px 24px; border-bottom: 1px solid var(--tl-border);
   background: var(--tl-surface-2); }
 .fx-menu-intro > div { display: flex; flex-direction: column; gap: 4px; }
@@ -214,13 +218,18 @@
 .fx-menu-status:not(:empty) { padding-top: 10px; }
 .fx-menu-side { display: flex; align-items: center; gap: var(--tl-space-3); padding: 12px 24px 0; }
 .fx-menu-side tl-select { width: 220px; }
-.fx-menu-catalog { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px 30px; padding: 22px 24px 28px; }
+.fx-menu-filter { padding: 12px 24px 0; }
+.fx-menu-filter tl-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.fx-menu-catalog { flex: 1; min-height: 0; overflow-y: auto; align-content: start; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px 30px; padding: 22px 24px 28px; }
 .fx-menu-category { min-width: 0; }
 .fx-menu-category:nth-child(n+3) { grid-column: 1 / -1; padding-top: 24px; border-top: 1px solid var(--tl-border); }
 .fx-menu-category > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .fx-menu-category > header > div { display: flex; align-items: center; gap: 8px; color: var(--tl-accent-muted); }
 .fx-menu-category h3 { margin: 0; color: var(--tl-text); font-size: var(--tl-fs-md); text-transform: capitalize; }
 .fx-menu-category > header > .fx-menu-count { min-width: 20px; height: 20px; display: grid; place-items: center; padding: 0 6px; border-radius: var(--tl-radius-pill); color: var(--tl-accent-muted); }
+.fx-menu-catalog.is-filtered { grid-template-columns: minmax(0, 1fr); }
+.fx-menu-catalog.is-filtered .fx-menu-category { grid-column: auto; padding-top: 0; border-top: 0; }
+.fx-menu-catalog.is-filtered .fx-menu-category > header { display: none; }
 .fx-menu-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .fx-menu-entry { display: flex; flex-direction: column; min-width: 0; padding: 8px; border: 1px solid var(--tl-border); border-radius: var(--tl-radius-lg); color: var(--tl-text-1);
   background: var(--tl-surface-3); transition: border-color .18s, background-color .18s, box-shadow .18s; }
@@ -228,12 +237,12 @@
 .fx-menu-item { display: flex; flex-direction: column; min-width: 0; }
 .fx-menu-item img { width: 100%; height: 92px; object-fit: contain; border-radius: var(--tl-radius-sm); background: var(--tl-surface-sunken); }
 .fx-menu-item strong { min-height: 30px; margin: 9px 2px 0; font-size: var(--tl-fs-sm); line-height: 1.35; }
-.fx-menu-insert { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; height: 30px; min-height: 0; margin-top: 8px; padding: 0; border: 1px solid var(--tl-border-strong);
+.fx-menu-insert { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; height: 30px; min-height: 0; margin-top: auto; /* Insert sits at the bottom of the card, under the URI */ padding: 0; border: 1px solid var(--tl-border-strong);
   border-radius: var(--tl-radius-sm); color: var(--tl-text-2); background: var(--tl-surface-2); font: inherit; font-size: var(--tl-fs-xs); letter-spacing: .06em; text-transform: uppercase; cursor: pointer;
   transition: color .18s, border-color .18s, background-color .18s; }
 .fx-menu-insert:hover:not(:disabled) { color: var(--tl-on-accent); border-color: var(--tl-accent); background: var(--tl-accent); }
 .fx-menu-insert:focus-visible, .fx-copy-uri:focus-visible { outline: none; box-shadow: var(--tl-focus-ring); }
-.fx-copy-uri { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 25px; min-height: 0; margin-top: 6px; padding: 0 4px; border: 0; color: var(--tl-text-muted);
+.fx-copy-uri { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 25px; min-height: 0; margin: 2px 0 8px; padding: 0 4px; border: 0; color: var(--tl-text-muted);
   background: none; font: 500 var(--tl-fs-2xs) var(--tl-font-mono); cursor: copy; }
 .fx-copy-uri span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fx-copy-uri tl-icon { flex: none; color: var(--tl-text-faint); }

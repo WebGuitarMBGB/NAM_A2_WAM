@@ -2,6 +2,7 @@ import {define, shadow} from '../define.js';
 
 // <tl-segmented value="1" aria-label="Chains"><option value="1">1 chain</option><option value="2">2 chains</option></tl-segmented>
 // Light-DOM <option>s describe the segments; the segments themselves live in the shadow root.
+// An option's data-count is shown after its label in a lighter weight (e.g. a number of items).
 // role=radiogroup, arrow keys move the selection; picking a segment fires `input` and `change`.
 const styles = `
   :host { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--tl-border); border-radius: var(--tl-radius-md);
@@ -12,6 +13,8 @@ const styles = `
   button:hover { color: var(--tl-text); }
   button[aria-checked="true"] { background: var(--tl-surface-6); color: var(--tl-text); box-shadow: inset 0 1px rgba(255, 255, 255, .04); }
   button:focus-visible { box-shadow: var(--tl-focus-ring); }
+  .count { margin-left: 5px; color: var(--tl-text-faint); font-weight: 400; }
+  button[aria-checked="true"] .count { color: var(--tl-text-muted); }
   :host([size="sm"]) button { height: 24px; padding: 0 10px; font-size: var(--tl-fs-xs); }
 `;
 
@@ -45,6 +48,7 @@ export class TlSegmented extends HTMLElement {
   build() {
     this.shadowRoot.replaceChildren(...this.options().map(o => {
       const b = Object.assign(document.createElement('button'), {type: 'button', value: o.value, textContent: o.textContent});
+      if (o.dataset.count) b.append(Object.assign(document.createElement('span'), {className: 'count', textContent: o.dataset.count}));
       b.setAttribute('role', 'radio'); return b;
     }));
     this.sync();

@@ -5,6 +5,7 @@ const element=(tag,className,text)=>{const e=document.createElement(tag);if(clas
 const attrs=(e,values)=>{for(const [name,value] of Object.entries(values))e.setAttribute(name,value);return e;};
 const icon=(name,size=13)=>attrs(document.createElement('tl-icon'),{name,size});
 const CATEGORY_LABELS={amplifier:'Amplifier',cabinet:'Cabinet / speaker'};
+const CATEGORY_TABS={amplifier:'Amps',cabinet:'Cabinets'};
 const categoryLabel=category=>CATEGORY_LABELS[category]||category.replaceAll('-',' / ');
 const kindLabel=entry=>categoryLabel(entry.record?.category||(entry.kind==='nam'?'amplifier':entry.kind==='cabinet'?'cabinet':'effect'));
 let editorSequence=0;
@@ -433,11 +434,15 @@ export class FxChainView {
       side=element('select');side.append(new Option('After split — A only','after'),new Option('Before split — A + B','before'));
       const label=element('label','fx-menu-side'),skin=attrs(element('tl-select'),{size:'sm'});skin.append(side);label.append(element('span','','Position relative to split'),skin);body.append(label);
     }
+    // Category filter: "All" by default, one segment per non-empty category (with its module count).
+    const filter=attrs(element('tl-segmented'),{size:'sm','aria-label':'Module category'}),filterBar=element('div','fx-menu-filter');
+    filter.append(new Option('All','all'));filterBar.append(filter);body.append(filterBar);
     const catalog=element('div','fx-menu-catalog');body.append(catalog);
     const categories=['amplifier','cabinet',...PLUGIN_CATEGORIES.filter(c=>!['amplifier','cabinet'].includes(c))];let total=0;
     for(const category of categories){
       const records=this.chain.registry.records.filter(r=>r.category===category&&r.role!=='tuner'&&!r.isInstrument);
       if(!records.length)continue;total+=records.length;
+      const tab=new Option(CATEGORY_TABS[category]||categoryLabel(category).replace(/\b\w/g,c=>c.toUpperCase()),category);tab.dataset.count=String(records.length);filter.append(tab);
       const section=element('section','fx-menu-category'),header=element('header'),heading=element('div');section.dataset.category=category;
       heading.append(icon(category==='cabinet'?'device':'audio',15),element('h3','',category==='amplifier'?'Amplifiers':category==='cabinet'?'Cabinets / Speakers':categoryLabel(category)));
       header.append(heading,element('span','fx-menu-count',String(records.length)));
@@ -450,7 +455,7 @@ export class FxChainView {
         button.append(icon('plus',12),'Insert module');button.setAttribute('aria-label',`Insert ${record.name}`);
         const uri=element('button','fx-copy-uri');uri.append(icon('copy',11),element('span','',record.entryUrl));uri.title=`Copy ${record.entryUrl}`;uri.setAttribute('aria-label',`Copy WAM URI for ${record.name}`);
         uri.onclick=async()=>{try{await navigator.clipboard.writeText(record.entryUrl);status.textContent=`WAM URI copied: ${record.entryUrl}`;}catch{status.textContent=`Copy this WAM URI: ${record.entryUrl}`;}};
-        item.append(preview,button,uri);group.append(item);
+        item.append(preview,uri,button);group.append(item);
         const activate=async()=>{
           if(busy||!dialog.open)return;busy=true;
           dialog.querySelectorAll('button,tl-icon-button').forEach(b=>b.disabled=true);status.textContent=`Loading ${record.name}…`;
@@ -465,6 +470,10 @@ export class FxChainView {
       }
     }
     count.textContent=`${total} modules available`;
+    filter.addEventListener('change',()=>{
+      const value=filter.value;catalog.classList.toggle('is-filtered',value!=='all');
+      for(const section of catalog.querySelectorAll('section'))section.hidden=value!=='all'&&section.dataset.category!==value;
+    });
     dialog.addEventListener('close',()=>{if(this.menu===dialog)this.menu=null;if(document.activeElement===document.body&&trigger?.isConnected)trigger.focus();});
     dialog.showModal();return dialog;
   }
