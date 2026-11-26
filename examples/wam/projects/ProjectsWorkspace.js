@@ -1174,7 +1174,7 @@ export class ProjectsWorkspace extends EventTarget {
     this.$('projectKicker').textContent = description?.kicker ?? 'Studio';
     this.$('projectTitle').textContent = this.project?.name ?? 'Studio';
     this.$('projectTitle').title = this.$('projectTitle').textContent;
-    this.$('projectMeta').textContent = description?.meta ?? (this.projects.length ? 'Open a project, or start a new one.' : 'Record and mix your ideas track by track.');
+    this.$('projectMeta').textContent = description?.meta ?? (this.projects.length ? '' : 'Record and mix your ideas track by track.');
     this.$('projectMeta').title = this.$('projectMeta').textContent;
     this.$('projectEdit').hidden = !owned;
     const state = this.$('projectSaveState');

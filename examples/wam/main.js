@@ -325,7 +325,7 @@ async function initialize() {
     importYoutube: projects.available && youtubeImport ? () => projects.youtubeImportDialog({onImported: job => useYoutubeInTone({job,library:studioLibrary,player:playAlong,projectPlayer,workspaces})}) : null,
     offerYoutube: youtubeImport});
   // Play header, like Studio's: the open track's name and details, or Play over the library.
-  const playHeader=({title,meta,actions})=>{$('#playTitle').textContent=title??'Play';$('#playTitle').title=title??'';$('#playMeta').textContent=meta??'Plug in and play through your rig, alone or over a backing track.';$('#playMeta').title=meta??'';
+  const playHeader=({title,meta,actions})=>{$('#playTitle').textContent=title??'Play';$('#playTitle').title=title??'';$('#playMeta').textContent=meta??'';$('#playMeta').title=meta??'';
     // The open track's actions: Separate instruments, Rename (the user's own tracks), and Download MP3 / Delete in ⋯.
     $('#playTrackActions').hidden=!actions;if(!actions)return;
     $('#playSeparate').disabled=!actions.separate;$('#playRename').hidden=!actions.rename;$('#playRename').disabled=actions.busy;
