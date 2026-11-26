@@ -2,8 +2,9 @@
 // Kept independent of the audio engine and accounts; preference is browser-local.
 (() => {
   const key = 'nam-a2.appearance';
-  const choices = Object.freeze(['teal', 'dark', 'light', 'warm', 'system']);
-  const fallback = 'teal';
+  const choices = Object.freeze(['dark', 'teal', 'light', 'warm', 'system']);
+  // Lime ('dark') until Teal's darker surfaces and separators get more contrast.
+  const fallback = 'dark';
   const media = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
   let preference = fallback;
   try { const saved = localStorage.getItem(key); if (choices.includes(saved)) preference = saved; } catch { /* Private/blocked storage: session-only. */ }

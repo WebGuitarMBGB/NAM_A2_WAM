@@ -43,6 +43,7 @@ export function appendTrackControlPreference(container,style){
     item.append(glyph,document.createTextNode(text));preview.append(item);
   }
   const note=document.createElement('p');note.className='host-help';note.textContent='Inspired icons for Studio track headers only; transport icons and themes stay unchanged. Functions and shortcuts stay the same: monitoring is on/off, independent from arming (R). Saved on this browser.';
-  field.append(label,select,preview,note);container.append(field);
+  const skin=document.createElement('tl-select');skin.append(select);
+  field.append(label,skin,preview,note);container.append(field);
   return()=>style.removeEventListener('change',sync);
 }

@@ -555,7 +555,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .project-master{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tl-text-muted)}.project-master input{width:100px;accent-color:var(--tl-accent)}.project-master output{min-width:36px;font-variant-numeric:tabular-nums}
 
 .appearance-field { display: grid; gap: 8px; margin: 20px 0 12px; }
-.appearance-field select { min-height: 38px; padding: 0 10px; width: 100%; }
+.appearance-field tl-select { max-width: 360px; }
 
 /* Studio task 2: compact project bar at every size. Small/zoomed windows keep
    normal document flow, so no control is hidden merely to satisfy a viewport. */

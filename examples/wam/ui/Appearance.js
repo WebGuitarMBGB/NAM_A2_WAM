@@ -6,7 +6,7 @@ export function registerAppearance(settings, appearance = globalThis.NamAppearan
     const subheading = document.createElement('h4'); subheading.className = 'settings-subheading'; subheading.textContent = 'Appearance';
     const label = document.createElement('label'); label.htmlFor = 'appearanceTheme'; label.textContent = 'Theme';
     const select = document.createElement('select'); select.id = 'appearanceTheme';
-    for (const [value, text] of [['teal', 'Teal'], ['dark', 'Lime'], ['light', 'Studio Light'], ['warm', 'Warm Studio'], ['system', 'Follow system']]) {
+    for (const [value, text] of [['dark', 'Lime'], ['teal', 'Teal'], ['light', 'Studio Light'], ['warm', 'Warm Studio'], ['system', 'Follow system']]) {
       const option = document.createElement('option'); option.value = value; option.textContent = text; select.append(option);
     }
     select.value = appearance.preference;
@@ -15,7 +15,9 @@ export function registerAppearance(settings, appearance = globalThis.NamAppearan
     globalThis.addEventListener('nam-appearance-change', sync);
     const note = document.createElement('p'); note.className = 'host-help';
     note.textContent = 'Applies to Play, Studio and host dialogs. Saved on this browser. Plugin interfaces may keep their own appearance.';
-    const field = document.createElement('div'); field.className = 'appearance-field'; field.append(label, select);
+    // tl-select skins the native select, like the Audio device menus.
+    const skin = document.createElement('tl-select'); skin.append(select);
+    const field = document.createElement('div'); field.className = 'appearance-field'; field.append(label, skin);
     container.append(heading, subheading, field, note);
     const release=trackControls?appendTrackControlPreference(container,trackControls):null;
     return () => {globalThis.removeEventListener('nam-appearance-change', sync);release?.();};

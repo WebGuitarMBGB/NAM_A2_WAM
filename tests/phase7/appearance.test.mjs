@@ -19,20 +19,20 @@ function boot({saved = null, dark = false, blocked = false} = {}) {
     storage(value) {context.dispatchEvent({type: 'storage', key: 'nam-a2.appearance', newValue: value});}};
 }
 test('appearance restores before main, defaults safely and validates values without storing invalid input', () => {
-  for (const saved of [null, 'bogus']) assert.equal(boot({saved}).root.dataset.theme, 'teal');
+  for (const saved of [null, 'bogus']) assert.equal(boot({saved}).root.dataset.theme, 'dark', 'Lime is the default');
   for (const saved of ['dark', 'teal', 'light', 'warm']) assert.equal(boot({saved}).root.dataset.theme, saved);
   const {api, writes, root} = boot(); api.set('light'); assert.equal(root.dataset.theme, 'light');
   assert.deepEqual(writes, [['nam-a2.appearance', 'light']]);
   assert.throws(() => api.set('bogus'), /Unknown appearance/); assert.equal(writes.length, 1);
 });
 test('system mode follows OS changes; explicit choices stay fixed', () => {
-  const f = boot({saved: 'system', dark: true}); assert.equal(f.root.dataset.theme, 'teal');
+  const f = boot({saved: 'system', dark: true}); assert.equal(f.root.dataset.theme, 'dark');
   f.system(false); assert.equal(f.root.dataset.theme, 'light'); assert.equal(f.api.preference, 'system');
   f.api.set('warm'); f.system(true); assert.equal(f.root.dataset.theme, 'warm');
 });
 test('blocked storage still allows session selection; cross-tab reset uses default', () => {
   const f = boot({blocked: true}); f.api.set('warm'); assert.equal(f.root.dataset.theme, 'warm');
-  f.storage('light'); assert.equal(f.api.preference, 'light'); f.storage(null); assert.equal(f.root.dataset.theme, 'teal');
+  f.storage('light'); assert.equal(f.api.preference, 'light'); f.storage(null); assert.equal(f.root.dataset.theme, 'dark');
 });
 test('Appearance settings exposes labelled native choices and releases update listener', () => {
   const old = {document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener};
@@ -45,8 +45,10 @@ test('Appearance settings exposes labelled native choices and releases update li
     const container = el('section'), dispose = section.render(container);
     assert.deepEqual(container.children.slice(0, 2).map(node => node.textContent), ['General', 'Appearance']);
     assert.equal(section.id, 'general'); assert.equal(section.order, 1);
-    const [label, select] = container.children.find(node => node.className === 'appearance-field').children;
-    assert.equal(label.htmlFor, select.id); assert.deepEqual(select.children.map(o => o.value), ['teal','dark','light','warm','system']);
+    const [label, skin] = container.children.find(node => node.className === 'appearance-field').children;
+    assert.equal(skin.tag, 'tl-select', 'the theme menu is skinned like the Audio device menus');
+    const [select] = skin.children;
+    assert.equal(label.htmlFor, select.id); assert.deepEqual(select.children.map(o => o.value), ['dark','teal','light','warm','system']);
     select.value = 'warm'; select.onchange(); assert.equal(api.preference, 'warm');
     assert.equal(listeners.size, 1); dispose(); assert.equal(listeners.size, 0);
   } finally {globalThis.document = old.document; globalThis.addEventListener = old.add; globalThis.removeEventListener = old.remove;}

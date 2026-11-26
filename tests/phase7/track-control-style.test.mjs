@@ -29,8 +29,8 @@ test('glyph variants preserve button identity, handler and accessible pressed st
 test('preference exposes labelled choices and a preview, applies immediately, and unsubscribes on close',()=>{
  const previous=globalThis.document;globalThis.document=documentFixture();
  try{
-  const f=setup(),container=document.createElement('div'),dispose=appendTrackControlPreference(container,f.style),field=container.children[0],select=field.children[1];
-  assert.equal(field.children[0].htmlFor,select.id);assert.deepEqual(select.children.map(n=>n.value),['logic','ableton','reaper','cubase']);assert.equal(select.value,'reaper');assert.equal(field.children[2].children.length,2);
+  const f=setup(),container=document.createElement('div'),dispose=appendTrackControlPreference(container,f.style),field=container.children[0],skin=field.children[1],select=skin.children[0];
+  assert.equal(skin.tag,'tl-select');assert.equal(field.children[0].htmlFor,select.id);assert.deepEqual(select.children.map(n=>n.value),['logic','ableton','reaper','cubase']);assert.equal(select.value,'reaper');assert.equal(field.children[2].children.length,2);
   select.value='logic';select.onchange();assert.equal(f.style.preference,'logic');f.style.set('ableton');assert.equal(select.value,'ableton');
   dispose();f.style.set('reaper');assert.equal(select.value,'ableton');
  }finally{globalThis.document=previous;}
