@@ -40,8 +40,8 @@ export class BackingTrackPlayerElement extends HTMLElement {
  <input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac" hidden></section>`;
  this.$=id=>this.shadowRoot.getElementById(id);this.observer=new ResizeObserver(()=>this.draw());
  }
- async initialize({audioContext,library=new BackingTrackLibrary(),importYoutube=null}){
-  if(this.engine)throw Error('Player already initialized');this.importYoutube=importYoutube;this.mp3=new PlayAlongMp3();this.library=library;this.engine=new BackingTrackEngine(audioContext,library);this.listeners=new AbortController();
+ async initialize({audioContext,library=new BackingTrackLibrary(),importYoutube=null,offerYoutube=true}){
+  if(this.engine)throw Error('Player already initialized');this.importYoutube=importYoutube;this.offerYoutube=offerYoutube;this.mp3=new PlayAlongMp3();this.library=library;this.engine=new BackingTrackEngine(audioContext,library);this.listeners=new AbortController();
   for(const type of ['track-change','transport-change','load-progress','mix-change','guitar-pan-change','player-error'])this.engine.addEventListener(type,event=>{
    if(type==='track-change'){this.mp3.cancel();this.draw();this.renderList();this.status('');}
    if(type==='load-progress'&&this.engine.loading)this.mp3.cancel();
@@ -86,7 +86,8 @@ export class BackingTrackPlayerElement extends HTMLElement {
  separateInstruments(){const e=this.engine;if(e.buffer&&!e.loading)this.dispatchEvent(new CustomEvent('separate-instruments',{detail:{track:{...e.track},file:e.sourceFile??null},bubbles:true,composed:true}));}
  announceHeadline(){const headline=this.headline,key=JSON.stringify(headline);if(key===this.lastHeadline)return;this.lastHeadline=key;this.dispatchEvent(new CustomEvent('headline-change',{detail:headline,bubbles:true,composed:true}));}
  // Import audio lives in the Play page header: an audio file from this device, or a YouTube video when Studio is available.
- openImport(){playAlongImportDialog({local:()=>this.$('file').click(),youtube:this.importYoutube,error:error=>this.status(error.message,true)});}
+ // offerYoutube=false: the server turned YouTube off, so Import audio opens the file picker directly.
+ openImport(){if(!this.offerYoutube){this.$('file').click();return;}playAlongImportDialog({local:()=>this.$('file').click(),youtube:this.importYoutube,error:error=>this.status(error.message,true)});}
  openTrack(track){return this.act(async()=>{
   const e=this.engine;
   if(track.id===e.track?.id&&e.buffer){this.setView('track');return;}

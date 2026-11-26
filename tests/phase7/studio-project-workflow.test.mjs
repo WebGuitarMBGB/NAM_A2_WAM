@@ -154,3 +154,13 @@ test('YouTube import resumes only a running job and opens the finished project b
   assert.equal(dialogOf().closed,true);
  }finally{globalThis.document=previous;}
 });
+
+test('Studio Import audio goes straight to the file import when the server turns YouTube off',async()=>{
+ const calls=[];
+ const off={youtubeImport:false,ensureSignedIn:async()=>{calls.push('sign-in');return false;},importFileDialog:async()=>calls.push('file')};
+ await ProjectsWorkspace.prototype.importAudioDialog.call(off);
+ assert.deepEqual(calls,['file']);
+ calls.length=0;
+ await ProjectsWorkspace.prototype.importAudioDialog.call({...off,youtubeImport:true});
+ assert.deepEqual(calls,['sign-in'],'with YouTube on, the chooser opens after sign-in');
+});

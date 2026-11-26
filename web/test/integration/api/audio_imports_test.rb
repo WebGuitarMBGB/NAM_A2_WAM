@@ -33,6 +33,14 @@ class Api::AudioImportsTest < ActionDispatch::IntegrationTest
     record=users(:alice).audio_imports.create!(url:"https://youtu.be/9rPbKNMjuzI",updated_at:30.minutes.ago)
     get "/api/audio_imports";assert_equal "error",record.reload.state
   end
+  test "the production switch reports YouTube unavailable and refuses new imports" do
+    YoutubeDownloader.define_singleton_method(:available?,@available)
+    environment=ENV.to_h;ENV["YOUTUBE_IMPORT_ENABLED"]="false"
+    get "/api/audio_imports/capabilities";assert_equal false,response.parsed_body["available"]
+    assert_no_difference("AudioImport.count") {post "/api/audio_imports",params:{url:"https://youtu.be/9rPbKNMjuzI"},as: :json;assert_response :service_unavailable}
+  ensure
+    ENV.replace(environment) if environment
+  end
   test "job publishes a private original with provenance and re-execution cannot duplicate it" do
     record=users(:alice).audio_imports.create!(url:"https://www.youtube.com/watch?v=9rPbKNMjuzI")
     download=YoutubeDownloader.instance_method(:download)

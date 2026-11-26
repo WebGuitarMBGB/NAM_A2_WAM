@@ -13,6 +13,7 @@ module RackView
     <%= csrf_meta_tags %>
     <script type="application/json" id="currentUser"><%= json_escape(@current_user_payload.to_json).html_safe %></script>
     <meta name="fretwork-dev-tools" content="<%= @dev_tools %>">
+    <meta name="fretwork-youtube-import" content="<%= @youtube_import %>">
   ERB
 
   def self.generate(source = File.read(SOURCE))

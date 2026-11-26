@@ -63,9 +63,9 @@ export class ProjectsWorkspace extends EventTarget {
   // player: ProjectPlayer; createRenderer(options): a WaveSurfer renderer;
   // liveInputEnabled(): whether the live guitar is on (for input monitoring).
   constructor({api = null, account = null, requestSignIn = () => {}, report = () => {}, player = null,
-    createRenderer, liveInputEnabled = () => true, openLinked = false, root = document, storage = globalThis.localStorage}) {
+    createRenderer, liveInputEnabled = () => true, openLinked = false, youtubeImport = true, root = document, storage = globalThis.localStorage}) {
     super();
-    Object.assign(this, {api, account, requestSignIn, report, player, storage, openLinked});
+    Object.assign(this, {api, account, requestSignIn, report, player, storage, openLinked, youtubeImport});
     this.$ = (id) => root.getElementById(id);
     this.projects = [];
     this.tempoDetection = new TempoDetection({onResult: result => {
@@ -753,6 +753,8 @@ export class ProjectsWorkspace extends EventTarget {
   }
 
   async importAudioDialog() {
+    // Without YouTube there is nothing to choose: go straight to the file.
+    if (!this.youtubeImport) return this.importFileDialog();
     if (!await this.ensureSignedIn()) return;
     const {dialog, body} = createDialog({title:'Import audio'});
     const local = button('Import from a file', {primary:true});

@@ -41,4 +41,39 @@ class YoutubeDownloaderTest < ActiveSupport::TestCase
   ensure
     YoutubeDownloader.define_singleton_method(:available?,available) if available
   end
+  test "a YouTube bot check is logged and explained to the user" do
+    job=users(:alice).audio_imports.create!(url:"https://www.youtube.com/watch?v=9rPbKNMjuzI")
+    script="STDERR.puts 'WARNING: [youtube] No title found'; STDERR.puts \"ERROR: [youtube] 9rPbKNMjuzI: Sign in to confirm you\u2019re not a bot.\"; exit 1"
+    log=StringIO.new;logger=Rails.logger;Rails.logger=ActiveSupport::Logger.new(log)
+    Dir.mktmpdir do |dir|
+      error=assert_raises(RuntimeError) {YoutubeDownloader.new(job,dir).run(["ruby","-e",script])}
+      assert_equal "YouTube blocked this server; import an audio file instead",error.message
+    end
+    assert_match(/YouTube import #{job.id} failed: ERROR: \[youtube\] 9rPbKNMjuzI: Sign in to confirm/,log.string)
+  ensure
+    Rails.logger=logger if logger
+  end
+  test "other downloader failures keep the generic message and log the last error line" do
+    job=users(:alice).audio_imports.create!(url:"https://www.youtube.com/watch?v=9rPbKNMjuzI")
+    log=StringIO.new;logger=Rails.logger;Rails.logger=ActiveSupport::Logger.new(log)
+    Dir.mktmpdir do |dir|
+      error=assert_raises(RuntimeError) {YoutubeDownloader.new(job,dir).run(["ruby","-e","STDERR.puts 'ERROR: Video unavailable'; exit 1"])}
+      assert_equal "YouTube unavailable or downloader needs updating",error.message
+    end
+    assert_match(/failed: ERROR: Video unavailable/,log.string)
+  ensure
+    Rails.logger=logger if logger
+  end
+  test "YOUTUBE_IMPORT_ENABLED=false makes the service unavailable even with yt-dlp installed" do
+    environment=ENV.to_h
+    Dir.mktmpdir do |dir|
+      binary=File.join(dir,"yt-dlp");File.write(binary,"#!/bin/sh\n");File.chmod(0o755,binary)
+      ENV["YT_DLP_PATH"]=binary
+      skip "ffmpeg is not installed" unless system("ffmpeg","-version",out:File::NULL,err:File::NULL)
+      ENV.delete("YOUTUBE_IMPORT_ENABLED");assert YoutubeDownloader.available?
+      ENV["YOUTUBE_IMPORT_ENABLED"]="false";assert_not YoutubeDownloader.available?
+    end
+  ensure
+    ENV.replace(environment)
+  end
 end

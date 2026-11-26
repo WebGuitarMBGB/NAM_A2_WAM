@@ -200,6 +200,7 @@ https://<APP_HOST>/rack/index.html
 | `LITESTREAM_REPLICA_ENDPOINT`, `LITESTREAM_REPLICA_REGION` | For non-AWS S3-compatible storage. |
 | `R2_BUCKET`, `R2_ENDPOINT` | Stores new Active Storage audio on Cloudflare R2 (see below); unset keeps the local disk. |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 token scoped to that bucket. |
+| `YOUTUBE_IMPORT_ENABLED` | `false` hides the YouTube import in Play and Studio and refuses new imports (default `true`). |
 
 SMTP values for the two tested relays:
 
@@ -272,6 +273,7 @@ SMTP_ADDRESS=smtp-relay.brevo.com
 SMTP_PORT=2525  # Brevo STARTTLS verified from this VPS
 SMTP_USERNAME='your Brevo SMTP login'
 SMTP_PASSWORD='your Brevo SMTP key'
+YOUTUBE_IMPORT_ENABLED=false  # YouTube blocks the VPS IP, see "Studio audio imports"
 # Cloudflare R2, EU jurisdiction buckets (.eu. endpoint); one Account API
 # token per bucket with Object Read & Write
 R2_BUCKET=fretwork-storage-eu
@@ -354,6 +356,13 @@ this creates a Studio original from the selected backing. An authorized saved
 mix reuses its existing blob; bundled audio is resolved from the server manifest,
 never from an arbitrary browser URL. Local files are uploaded once. This action
 opens Studio; model selection and calculation remain explicit.
+
+YouTube asks datacenter IPs to sign in ("confirm you're not a bot"), so
+yt-dlp fails on every video from the Netcup VPS. Production sets
+`YOUTUBE_IMPORT_ENABLED=false`: the rack page says so in
+`<meta name="fretwork-youtube-import">`, Play's **Import audio** opens the file
+picker directly and Studio's goes straight to the file import. The downloader
+logs yt-dlp's last `ERROR:` line and reports the bot check to the user.
 
 YouTube import is a Rails ActiveJob, not a browser proxy. The production Dockerfile
 now installs FFmpeg, Python venv, Node 24 and `yt-dlp[default]==2026.10.21` in

@@ -4,8 +4,13 @@ require "timeout"
 class YoutubeDownloader
   MAX_BYTES = 100.megabytes
   MAX_DURATION = 1800
+  # YouTube asks datacenter IPs to sign in; yt-dlp then fails on every video.
+  BOT_CHECK = /confirm you.re not a bot/i
   def self.binary = ENV.fetch("YT_DLP_PATH", "/opt/youtube/bin/yt-dlp")
-  def self.available? = File.executable?(binary) && system("ffmpeg", "-version", out:File::NULL, err:File::NULL)
+  # YOUTUBE_IMPORT_ENABLED=false turns the import off even when yt-dlp is
+  # installed (production: YouTube blocks the server IP).
+  def self.enabled? = ENV.fetch("YOUTUBE_IMPORT_ENABLED", "true") != "false"
+  def self.available? = enabled? && File.executable?(binary) && system("ffmpeg", "-version", out:File::NULL, err:File::NULL)
   def initialize(record, directory)
     @record=record;@directory=directory
   end
@@ -42,7 +47,7 @@ class YoutubeDownloader
             end
           end
         end
-        raise "YouTube unavailable or downloader needs updating" unless thread.value.success?
+        failed!(errors) unless thread.value.success?
         output
       ensure
         if thread.alive?
@@ -54,6 +59,15 @@ class YoutubeDownloader
         end
       end
     end
+  end
+  # Logs the downloader's own error line, which the user message leaves out.
+  def failed!(errors)
+    # Pipes yield binary strings; YouTube writes a typographic apostrophe.
+    lines=errors.dup.force_encoding(Encoding::UTF_8).scrub.lines.map(&:strip).reject(&:empty?)
+    detail=lines.grep(/\AERROR:/).last || lines.last
+    Rails.logger.warn("YouTube import #{@record.id} failed: #{detail.to_s.truncate(500)}")
+    raise "YouTube blocked this server; import an audio file instead" if BOT_CHECK.match?(detail.to_s)
+    raise "YouTube unavailable or downloader needs updating"
   end
   def download
     raise "YouTube service is not installed" unless self.class.available?

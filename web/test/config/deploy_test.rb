@@ -15,6 +15,7 @@ class DeployTest < ActiveSupport::TestCase
       "LITESTREAM_REPLICA_BUCKET" => nil,
       "APP_HOST_ALIASES" => nil,
       "R2_BUCKET" => nil,
+      "YOUTUBE_IMPORT_ENABLED" => nil,
       "KAMAL_ENV_FILE" => Rails.root.join("tmp/no-such-deploy.env").to_s
     )
   end
@@ -39,6 +40,7 @@ class DeployTest < ActiveSupport::TestCase
     assert_not config.env.clear.key?("LITESTREAM_REPLICA_BUCKET")
     assert_not config.env.clear.key?("APP_HOST_ALIASES")
     assert_not config.env.clear.key?("R2_BUCKET")
+    assert_equal "true", config.env.clear.fetch("YOUTUBE_IMPORT_ENABLED")
   end
 
   test "enables replication with the configured bucket and scoped credentials" do
@@ -72,6 +74,11 @@ class DeployTest < ActiveSupport::TestCase
     assert_equal "https://account.eu.r2.cloudflarestorage.com", config.env.clear.fetch("R2_ENDPOINT")
     assert_includes config.env.secret_keys, "R2_ACCESS_KEY_ID"
     assert_includes config.env.secret_keys, "R2_SECRET_ACCESS_KEY"
+  end
+
+  test "passes the YouTube import switch to the app" do
+    ENV["YOUTUBE_IMPORT_ENABLED"] = "false"
+    assert_equal "false", deployment_config.env.clear.fetch("YOUTUBE_IMPORT_ENABLED")
   end
 
   test "reads unset settings and secrets from the env file without overriding the shell" do

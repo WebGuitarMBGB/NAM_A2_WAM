@@ -53,6 +53,8 @@ env:
     SMTP_PORT: <%= Integer(ENV.fetch("SMTP_PORT", "587")) %>
     SMTP_AUTHENTICATION: <%= ENV.fetch("SMTP_AUTHENTICATION", "plain").to_json %>
     SOLID_QUEUE_IN_PUMA: true
+    # "false" hides the YouTube import (YouTube blocks datacenter IPs).
+    YOUTUBE_IMPORT_ENABLED: <%= ENV.fetch("YOUTUBE_IMPORT_ENABLED", "true").to_json %>
 <% if ENV["LITESTREAM_REPLICA_BUCKET"].to_s != "" %>
     LITESTREAM_REPLICA_BUCKET: <%= ENV.fetch("LITESTREAM_REPLICA_BUCKET").to_json %>
     LITESTREAM_REPLICA_ENDPOINT: <%= ENV.fetch("LITESTREAM_REPLICA_ENDPOINT", "").to_json %>

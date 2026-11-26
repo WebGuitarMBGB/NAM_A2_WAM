@@ -105,6 +105,8 @@ function message(text, error = false) {
 // Developer tools (guitar source in the navigation column) need FRETWORK_DEV_TOOLS=1 in web/.env;
 // Rails says so in <meta name="fretwork-dev-tools">. The static server.mjs page has no such meta.
 const devTools = document.querySelector('meta[name="fretwork-dev-tools"]')?.content === 'true';
+// Rails hides the YouTube import when YouTube blocks the server (YOUTUBE_IMPORT_ENABLED=false).
+const youtubeImport = document.querySelector('meta[name="fretwork-youtube-import"]')?.content !== 'false';
 
 // Dry guitar files for the guitar source, listed by the development host only. Without developer
 // tools or files, the source block stays hidden and the source stays Live input.
@@ -275,7 +277,7 @@ async function initialize() {
   const accountIntegration = setupAccount({NamPlugin, CabinetPlugin, ModelFavorites, ImpulseResponseLibrary});
   projects = new ProjectsWorkspace({api: accountIntegration.account?.api ?? null, account: accountIntegration.account,
     requestSignIn: () => $('#accountSignIn').click(), report: message,
-    player: projectPlayer, createRenderer: (options) => new Renderer(options), liveInputEnabled: () => liveInputEnabled, openLinked: linkedProject});
+    player: projectPlayer, createRenderer: (options) => new Renderer(options), liveInputEnabled: () => liveInputEnabled, openLinked: linkedProject, youtubeImport});
   // Clicking Studio again in the navigation leads to the project list (Home).
   hostNav.addEventListener('home', () => void projects.home());
   // Clicking Play again leads to the backing track library, the same way.
@@ -318,7 +320,8 @@ async function initialize() {
   playLive=new PlayLive({context,input:chain.input,source:sourceManager,workspaces,isLive:()=>liveInputEnabled});
   const studioLibrary=new StudioBackingLibrary({account:accountIntegration.account});
   await playAlong.initialize({audioContext:context,library:studioLibrary,
-    importYoutube: projects.available ? () => projects.youtubeImportDialog({onImported: job => useYoutubeInTone({job,library:studioLibrary,player:playAlong,projectPlayer,workspaces})}) : null});
+    importYoutube: projects.available && youtubeImport ? () => projects.youtubeImportDialog({onImported: job => useYoutubeInTone({job,library:studioLibrary,player:playAlong,projectPlayer,workspaces})}) : null,
+    offerYoutube: youtubeImport});
   // Play header, like Studio's: the open track's name and details, or Play over the library.
   const playHeader=({title,meta,actions})=>{$('#playTitle').textContent=title??'Play';$('#playTitle').title=title??'';$('#playMeta').textContent=meta??'Plug in and play through your rig, alone or over a backing track.';$('#playMeta').title=meta??'';
     // The open track's actions: Separate instruments, Rename (the user's own tracks), and Download MP3 / Delete in ⋯.
