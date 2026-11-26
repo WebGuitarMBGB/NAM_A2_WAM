@@ -364,6 +364,8 @@ every second; each replica takes a daily snapshot and keeps 7 days
 (`-timestamp`).
 
 ```sh
+In the container (`bin/kamal shell`), where the databases exist:
+
 bin/rails litestream:databases         # replication status
 bin/rails litestream:generations -- -database=storage/production.sqlite3
 ```
@@ -375,8 +377,20 @@ bin/rails litestream:restore -- -database=storage/production.sqlite3
 bin/rails litestream:restore -- -database=storage/production_queue.sqlite3
 ```
 
-Test a restore regularly on a scratch machine; a replica you never restored
-is not a backup.
+Test a restore regularly; a replica you never restored is not a backup. From
+`web/` on a laptop, `-o` writes a separate file and touches no database (add
+`-timestamp 2026-11-26T14:00:00Z` for a point in time):
+
+```sh
+set -a; . ./.env.production; set +a
+out=$(mktemp -d)
+bundle exec litestream restore -config config/litestream.yml -o "$out/production.sqlite3" storage/production.sqlite3
+sqlite3 "$out/production.sqlite3" "PRAGMA integrity_check; SELECT count(*) FROM users;"
+rm -rf "$out"   # the copy holds personal data
+```
+
+First tested on 2026-11-26: both databases restored in seconds, integrity
+`ok`, row counts identical to production, and the restored blob present on R2.
 
 ## Studio audio imports (26 October 2026)
 
