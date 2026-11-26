@@ -107,7 +107,7 @@ class AccountPresetsTest < ApplicationSystemTestCase
     wait_until("the sign-in tab closes itself") { link_window.closed? }
   end
 
-  test "a sign-in tab that cannot close says the rack is signed in" do
+  test "a sign-in tab that cannot close becomes a signed-in rack" do
     skip_unless_rack_built
     visit "/rack/"
     wait_for_rack(wait: 40)
@@ -116,11 +116,9 @@ class AccountPresetsTest < ApplicationSystemTestCase
     within_window(link_window) do
       visit confirm_sign_in_path(token:)
       click_on "Sign in"
-      assert_selector "h1", text: "You are signed in"
-      assert_text "Your open rack tab is now signed in"
-      assert_link "Open the rack in this tab"
-      refresh # the used link now leads to the rack
-      assert_current_path "/rack/"
+      assert_current_path "/rack/", wait: 10
+      wait_for_rack(wait: 40)
+      within("#accountPanel") { assert_text "inplace@example.com", wait: 10 }
     end
     within("#accountPanel") { assert_text "inplace@example.com", wait: 10 }
   end
