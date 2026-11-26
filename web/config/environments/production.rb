@@ -79,4 +79,11 @@ Rails.application.configure do
   # Enable DNS rebinding protection and other `Host` header attacks.
   config.hosts = [ ENV["APP_HOST"] ] if ENV["APP_HOST"].present?
   config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
+
+  # APP_HOST_ALIASES (comma-separated, e.g. www.fretwork.eu) redirect to APP_HOST.
+  app_host_aliases = ENV.fetch("APP_HOST_ALIASES", "").split(",").map(&:strip).reject(&:empty?)
+  if ENV["APP_HOST"].present? && app_host_aliases.any?
+    require Rails.root.join("lib/middleware/canonical_host").to_s
+    config.middleware.insert 0, CanonicalHost, host: ENV["APP_HOST"], aliases: app_host_aliases
+  end
 end

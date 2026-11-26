@@ -79,7 +79,8 @@ bin/rails rack:sync      # same as bin/rack-sync (RACK_FULL=1 for --full)
 What it does:
 
 1. Runs `node ../tools/build-static-dist.mjs --no-regenerate --no-build`,
-   which assembles `../dist/NAM_A2_WAM/` and rewrites the imports that leave
+   which assembles `../dist/NAM_A2_WAM/`, includes every root `.js` module
+   from `examples/wam/`, and rewrites the imports that leave
    the served tree (`'../../src/nam-wam/index.js'` becomes
    `'./plugins/nam-wam/index.js'`, `nam-simd.wasm` is copied next to each
    plugin, the audio catalogue comes from `assets/audio/audioFiles.json`).
@@ -91,9 +92,8 @@ What it does:
    same `RackView.generate` on the fly instead.
 
 Both outputs are ignored by Git (`web/.gitignore`); never edit them. The
-Dockerfile fails fast when they are missing. When Kamal is set up, run
-`web/bin/rack-sync` from a `.kamal/hooks/pre-build` hook so every deploy ships
-the rack of the deployed commit.
+Dockerfile fails fast when they are missing. Kamal runs `bin/rack-sync` via
+`.kamal/hooks/pre-build` before building the image.
 
 ## Tests
 
@@ -219,20 +219,78 @@ SQLite holds everything in production (`config/database.yml`): the app
 Solid Cache (`production_cache.sqlite3`). `storage/` **must be a persistent
 volume** (`/rails/storage` in the container); a single server runs web and jobs.
 
-With Kamal (`config/deploy.yml`, already set up with the `web_storage`
-volume, the proxy and the variables above):
+### Netcup with Kamal
+
+1. In the Server Control Panel (SCP), find the Linux VPS IP and install an
+   SSH public key. Verify access with `ssh -p <port> <user>@<ip>`. The SSH
+   account must be able to run Docker without `sudo`. Kamal can install Docker
+   during setup when the account has sufficient privileges. Allow the SSH port
+   and TCP 80 and 443 through the firewall. Verify that the **netcup Mail block**
+   policy permits outbound connections to your SMTP relay.
+2. In Namecheap **Advanced DNS**, set the `A` record for `@` on
+   `fretwork.eu` to `92.60.37.247`, replacing the parking record for `@`.
+   Publish an `AAAA` record if IPv6 is reachable on ports 80 and 443.
+   Add a `CNAME` record for `www` pointing to `fretwork.eu.` and list it in
+   `APP_HOST_ALIASES`. Rails redirects aliases to `APP_HOST` with a 301.
+   Deploy only once the alias resolves: the proxy requests one certificate
+   for all hosts.
+   Kamal Proxy obtains and renews the Let's Encrypt certificate for the domain.
+3. Start Docker with Buildx on the deploy machine. Put the production Rails
+   key matching `config/credentials.yml.enc` in `web/config/master.key` and
+   load `SMTP_USERNAME` and `SMTP_PASSWORD` from your secret store or a local
+   `web/.env.production` file. Git ignores this file. `config/deploy.yml`
+   loads it (Kamal 2 reads no `.env` on its own), so run Kamal from `web/`.
+   Variables exported in the shell take precedence; `KAMAL_ENV_FILE` points
+   to another file.
+
+[Namecheap DNS](https://www.namecheap.com/support/knowledgebase/article.aspx/319/2237/how-can-i-set-up-an-a-address-record-for-my-domain/) ·
+[Netcup firewall](https://www.netcup.com/en/helpcenter/documentation/server/firewall) ·
+[Kamal Proxy](https://kamal-deploy.org/docs/configuration/proxy/)
 
 ```sh
-npm run setup && web/bin/rack-sync       # public/rack must exist before the image is built
+# From the repository root
+npm run setup
+cmake --build build-wasm
 cd web
-export SMTP_USERNAME=… SMTP_PASSWORD=… LITESTREAM_ACCESS_KEY_ID=… LITESTREAM_SECRET_ACCESS_KEY=…
-bin/kamal setup    # first time; then bin/kamal deploy
+bundle check
+
+bin/kamal config   # validate the local configuration
+bin/kamal setup    # first deployment
+bin/kamal deploy   # subsequent deployments
 ```
 
-The build uses the working directory as context (`builder.context: .`)
-because `public/rack/` is generated and not in Git; the Dockerfile refuses
-to build without it. With plain Docker: `docker build -t nam-rack web` then
-run with `-v nam_storage:/rails/storage -p 80:80` and the variables above.
+Example contents of `web/.env.production` (shell syntax):
+
+```sh
+FRETWORK_SERVER=92.60.37.247
+APP_HOST=fretwork.eu
+APP_HOST_ALIASES=www.fretwork.eu  # comma-separated, redirected to APP_HOST
+MAIL_FROM='Fretwork <no-reply@fretwork.eu>'
+SMTP_ADDRESS=smtp-relay.brevo.com
+SMTP_PORT=2525  # Brevo STARTTLS verified from this VPS
+SMTP_USERNAME='your Brevo SMTP login'
+SMTP_PASSWORD='your Brevo SMTP key'
+# VPS overrides: FRETWORK_SSH_USER (root), FRETWORK_SSH_PORT (22),
+# FRETWORK_ARCH (amd64, or arm64 for an ARM VPS).
+```
+
+Run `cmake --build build-wasm` before deploying DSP changes. The hook assembles
+the rack from the working checkout, including generated assets. Deploy from a
+clean checkout of the intended release. Kamal forwards the local image registry
+on port 5555 over SSH during the pull. The server must allow SSH port forwarding.
+
+Set `LITESTREAM_REPLICA_BUCKET` and its credentials to enable SQLite
+replication. Back up `web_storage` off the VPS to preserve Active Storage
+audio files as well.
+
+After the first deployment, check `https://$APP_HOST/up`, open
+`https://$APP_HOST/rack/`, confirm `window.crossOriginIsolated` in the browser
+console and test delivery of a sign-in email. Register the production HTTPS
+callback with TONE3000.
+
+For plain Docker, run `web/bin/rack-sync` and `docker build -t nam-rack web`
+from the root. Run with `-v nam_storage:/rails/storage -p 80:80` and the
+production variables above.
 
 ## Backups with Litestream
 

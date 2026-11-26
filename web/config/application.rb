@@ -35,7 +35,7 @@ module Web
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.
-    config.autoload_lib(ignore: %w[assets tasks dev_sources.rb])
+    config.autoload_lib(ignore: %w[assets middleware tasks dev_sources.rb])
 
     # Track audio is served by Api::Projects::TrackAudiosController, which checks
     # the project access; the public /rails/active_storage routes are not drawn.
