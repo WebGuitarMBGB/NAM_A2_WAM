@@ -57,5 +57,8 @@ end
 
 gem "litestream", "~> 0.14.0"
 
+# Active Storage on Cloudflare R2 in production (config/storage.yml).
+gem "aws-sdk-s3", "~> 1.245", require: false
+
 gem "rails-hyperdrive", "~> 0.10.1", group: :development
 plugin "bundler-hyperdrive"

@@ -39,11 +39,16 @@ env:
     - LITESTREAM_ACCESS_KEY_ID
     - LITESTREAM_SECRET_ACCESS_KEY
 <% end %>
+<% if ENV["R2_BUCKET"].to_s != "" %>
+    - R2_ACCESS_KEY_ID
+    - R2_SECRET_ACCESS_KEY
+<% end %>
   clear:
     APP_HOST: <%= ENV.fetch("APP_HOST").to_json %>
 <% if app_host_aliases.any? %>
     APP_HOST_ALIASES: <%= app_host_aliases.join(",").to_json %>
-<% end %>    MAIL_FROM: <%= ENV.fetch("MAIL_FROM").to_json %>
+<% end %>
+    MAIL_FROM: <%= ENV.fetch("MAIL_FROM").to_json %>
     SMTP_ADDRESS: <%= ENV.fetch("SMTP_ADDRESS").to_json %>
     SMTP_PORT: <%= Integer(ENV.fetch("SMTP_PORT", "587")) %>
     SMTP_AUTHENTICATION: <%= ENV.fetch("SMTP_AUTHENTICATION", "plain").to_json %>
@@ -52,6 +57,11 @@ env:
     LITESTREAM_REPLICA_BUCKET: <%= ENV.fetch("LITESTREAM_REPLICA_BUCKET").to_json %>
     LITESTREAM_REPLICA_ENDPOINT: <%= ENV.fetch("LITESTREAM_REPLICA_ENDPOINT", "").to_json %>
     LITESTREAM_REPLICA_REGION: <%= ENV.fetch("LITESTREAM_REPLICA_REGION", "").to_json %>
+<% end %>
+<% if ENV["R2_BUCKET"].to_s != "" %>
+    # Active Storage on Cloudflare R2 (config/storage.yml).
+    R2_BUCKET: <%= ENV.fetch("R2_BUCKET").to_json %>
+    R2_ENDPOINT: <%= ENV.fetch("R2_ENDPOINT").to_json %>
 <% end %>
 
 aliases:

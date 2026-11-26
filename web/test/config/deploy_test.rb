@@ -14,6 +14,7 @@ class DeployTest < ActiveSupport::TestCase
       "SMTP_ADDRESS" => "smtp.example.com",
       "LITESTREAM_REPLICA_BUCKET" => nil,
       "APP_HOST_ALIASES" => nil,
+      "R2_BUCKET" => nil,
       "KAMAL_ENV_FILE" => Rails.root.join("tmp/no-such-deploy.env").to_s
     )
   end
@@ -37,6 +38,7 @@ class DeployTest < ActiveSupport::TestCase
     assert_equal %w[RAILS_MASTER_KEY SMTP_USERNAME SMTP_PASSWORD], config.env.secret_keys
     assert_not config.env.clear.key?("LITESTREAM_REPLICA_BUCKET")
     assert_not config.env.clear.key?("APP_HOST_ALIASES")
+    assert_not config.env.clear.key?("R2_BUCKET")
   end
 
   test "enables replication with the configured bucket and scoped credentials" do
@@ -60,6 +62,16 @@ class DeployTest < ActiveSupport::TestCase
 
     assert_equal %w[rack.example.com www.rack.example.com], config.proxy.hosts
     assert_equal "www.rack.example.com", config.env.clear.fetch("APP_HOST_ALIASES")
+  end
+
+  test "stores Active Storage on R2 with the bucket in clear and the keys as secrets" do
+    ENV.update("R2_BUCKET" => "fretwork-storage", "R2_ENDPOINT" => "https://account.eu.r2.cloudflarestorage.com")
+    config = deployment_config
+
+    assert_equal "fretwork-storage", config.env.clear.fetch("R2_BUCKET")
+    assert_equal "https://account.eu.r2.cloudflarestorage.com", config.env.clear.fetch("R2_ENDPOINT")
+    assert_includes config.env.secret_keys, "R2_ACCESS_KEY_ID"
+    assert_includes config.env.secret_keys, "R2_SECRET_ACCESS_KEY"
   end
 
   test "reads unset settings and secrets from the env file without overriding the shell" do

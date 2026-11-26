@@ -1,11 +1,8 @@
-# Track audio files (Project tracks). Production keeps them on the persistent
-# web_storage volume mounted at /rails/storage (config/deploy.yml).
-#
-# TODO (production): store all audio (Studio tracks, recordings, separation
-# parts, saved backing tracks) on S3 or an S3-compatible service instead of the
-# local disk: add an S3 service here, the aws-sdk-s3 gem and credentials, point
-# config/environments/production.rb at it, then migrate the existing blobs.
-# Keep every audio feature on Active Storage so the switch stays a config change.
+# Audio files (Studio tracks, recordings, separation parts, saved backing
+# tracks) all go through Active Storage. Production stores new files on
+# Cloudflare R2 when R2_BUCKET is set (config/environments/production.rb).
+# The local service stays declared so blobs still on the web_storage volume
+# remain readable until `bin/rails storage:migrate` moves them (see README).
 test:
   service: Disk
   root: <%= Rails.root.join("tmp/storage") %>
@@ -13,3 +10,17 @@ test:
 local:
   service: Disk
   root: <%= Rails.root.join("storage") %>
+
+# Private bucket: Rails streams audio after its access checks, so the bucket
+# needs no public access or CORS. Recent aws-sdk-s3 releases add CRC checksum
+# headers by default; send them only when required, as Cloudflare advises for
+# R2. Active Storage still sends the blob MD5, which R2 verifies.
+r2:
+  service: S3
+  endpoint: <%= ENV["R2_ENDPOINT"].to_json %>
+  access_key_id: <%= ENV["R2_ACCESS_KEY_ID"].to_json %>
+  secret_access_key: <%= ENV["R2_SECRET_ACCESS_KEY"].to_json %>
+  region: auto
+  bucket: <%= ENV["R2_BUCKET"].to_json %>
+  request_checksum_calculation: when_required
+  response_checksum_validation: when_required

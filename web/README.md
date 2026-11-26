@@ -198,6 +198,8 @@ https://<APP_HOST>/rack/index.html
 | `LITESTREAM_REPLICA_BUCKET` | Enables continuous backups (see below). |
 | `LITESTREAM_ACCESS_KEY_ID`, `LITESTREAM_SECRET_ACCESS_KEY` | Bucket credentials. |
 | `LITESTREAM_REPLICA_ENDPOINT`, `LITESTREAM_REPLICA_REGION` | For non-AWS S3-compatible storage. |
+| `R2_BUCKET`, `R2_ENDPOINT` | Stores new Active Storage audio on Cloudflare R2 (see below); unset keeps the local disk. |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 token scoped to that bucket. |
 
 SMTP values for the two tested relays:
 
@@ -270,6 +272,17 @@ SMTP_ADDRESS=smtp-relay.brevo.com
 SMTP_PORT=2525  # Brevo STARTTLS verified from this VPS
 SMTP_USERNAME='your Brevo SMTP login'
 SMTP_PASSWORD='your Brevo SMTP key'
+# Cloudflare R2, EU jurisdiction buckets (.eu. endpoint); one Account API
+# token per bucket with Object Read & Write
+R2_BUCKET=fretwork-storage-eu
+R2_ENDPOINT=https://<account_id>.eu.r2.cloudflarestorage.com
+R2_ACCESS_KEY_ID='…'
+R2_SECRET_ACCESS_KEY='…'
+LITESTREAM_REPLICA_BUCKET=fretwork-backups-eu
+LITESTREAM_REPLICA_ENDPOINT=https://<account_id>.eu.r2.cloudflarestorage.com
+LITESTREAM_REPLICA_REGION=auto
+LITESTREAM_ACCESS_KEY_ID='…'
+LITESTREAM_SECRET_ACCESS_KEY='…'
 # VPS overrides: FRETWORK_SSH_USER (root), FRETWORK_SSH_PORT (22),
 # FRETWORK_ARCH (amd64, or arm64 for an ARM VPS).
 ```
@@ -280,8 +293,23 @@ clean checkout of the intended release. Kamal forwards the local image registry
 on port 5555 over SSH during the pull. The server must allow SSH port forwarding.
 
 Set `LITESTREAM_REPLICA_BUCKET` and its credentials to enable SQLite
-replication. Back up `web_storage` off the VPS to preserve Active Storage
-audio files as well.
+replication.
+
+### Audio on Cloudflare R2
+
+With `R2_BUCKET` set, Active Storage writes new audio to the `r2` service
+(`config/storage.yml`). The bucket stays private: Rails streams audio after its
+access checks, so it needs no public access, custom domain or CORS. Blobs
+created before the switch keep `service_name = "local"` and are still read from
+`web_storage`. Copy them once the release is live:
+
+```sh
+bin/kamal app exec "bin/rails storage:migrate"
+```
+
+The task uploads each local blob with its MD5 checksum, then repoints it to
+`r2`. It deletes nothing, reports blobs whose file is missing, and can be rerun.
+Remove the local copies from `web_storage` only after checking playback.
 
 After the first deployment, check `https://$APP_HOST/up`, open
 `https://$APP_HOST/rack/`, confirm `window.crossOriginIsolated` in the browser

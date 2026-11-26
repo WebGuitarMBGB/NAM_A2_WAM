@@ -1,8 +1,9 @@
 require "active_support/core_ext/integer/time"
 
 Rails.application.configure do
-  # Track audio files on the local disk (config/storage.yml).
-  config.active_storage.service = :local
+  # New audio files go to Cloudflare R2 when configured, else to the local
+  # disk (config/storage.yml). Existing blobs keep the service they were stored on.
+  config.active_storage.service = ENV["R2_BUCKET"].present? ? :r2 : :local
 
   # Settings specified here will take precedence over those in config/application.rb.
 
