@@ -182,7 +182,7 @@ this.$('file').addEventListener('change',()=>{const file=this.$('file').files[0]
    th.colSpan=6;th.scope='colgroup';th.append(cell('span','section-count',String(all.length)));head.append(th);body.append(head);
    for(const track of shown){
     const row=document.createElement('tr'),button=document.createElement('button'),selected=track.id===current?.id,[label,tone]=ORIGINS[originOf(track)],badge=document.createElement('tl-badge');
-    button.type='button';button.title=track.title;button.setAttribute('aria-pressed',String(selected));button.append(document.createElement('i'),cell('span','name',track.title));
+    button.type='button';button.title=track.title;button.setAttribute('aria-pressed',String(selected));button.append(cell('span','name',track.title));
     badge.setAttribute('tone',tone);badge.textContent=label;if(track.projectName)badge.title=`${label} · ${track.projectName}`;
     const seconds=track.local?(selected?this.engine.duration:null):Number(track.duration);
     row.append(cell('td','title',button),cell('td','origin',badge),cell('td','added',added(track)),cell('td','num duration',seconds>0?time(seconds):'—'),cell('td','num bpm',track.bpm?String(Math.round(track.bpm)):''),cell('td','num key',track.key||''));

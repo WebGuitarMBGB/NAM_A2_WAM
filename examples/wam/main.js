@@ -326,9 +326,10 @@ async function initialize() {
     offerYoutube: youtubeImport});
   // Play header, like Studio's: the open track's name and details, or Play over the library.
   const playHeader=({title,meta,actions})=>{$('#playTitle').textContent=title??'Play';$('#playTitle').title=title??'';$('#playMeta').textContent=meta??'';$('#playMeta').title=meta??'';
-    // The open track's actions: Separate instruments, Rename (the user's own tracks), and Download MP3 / Delete in ⋯.
-    $('#playTrackActions').hidden=!actions;if(!actions)return;
-    $('#playSeparate').disabled=!actions.separate;$('#playRename').hidden=!actions.rename;$('#playRename').disabled=actions.busy;
+    // The open track's actions: Separate instruments and Download MP3 / Delete in ⋯; Rename (the user's own
+    // tracks) is the pencil next to the title, as for a Studio project.
+    $('#playTrackActions').hidden=!actions;$('#playRename').hidden=!actions?.rename;if(!actions)return;
+    $('#playSeparate').disabled=!actions.separate;$('#playRename').disabled=actions.busy;
     $('#playDownload').disabled=!actions.download;$('#playDownload').lastChild.textContent=actions.downloading?'Preparing MP3…':'Download MP3';
     $('#playDelete').hidden=!actions.delete;$('#playDelete').disabled=actions.busy;};
   $('#playSeparate').addEventListener('click',()=>playAlong.separateInstruments());

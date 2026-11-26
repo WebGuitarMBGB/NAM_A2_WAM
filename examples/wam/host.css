@@ -489,8 +489,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 
 /* Settings > Audio devices (#audioDevicesBody, driven by main.js). */
 .host-devices > label { display: grid; gap: 7px; }
-.host-devices > label, .host-devices > tl-button, .host-devices-actions { max-width: 360px; }
-.host-devices-actions { display: flex; justify-content: flex-start; }
+.host-devices > label, .host-devices > tl-button { max-width: 360px; }
 
 /* Tuner dialog (TunerView.js). */
 .host-tuner.tl-modal { width: min(340px, calc(100vw - 24px)); }

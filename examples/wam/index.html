@@ -65,14 +65,13 @@
       <header class="rack-header play-header">
         <div class="rack-heading">
           <div>
-            <div class="preset-title-row"><h2 id="playTitle">Play</h2></div>
+            <div class="preset-title-row"><h2 id="playTitle">Play</h2><tl-icon-button id="playRename" icon="edit" size="sm" variant="ghost" aria-label="Rename track" title="Rename track" aria-haspopup="dialog" hidden></tl-icon-button></div>
             <p class="preset-meta" id="playMeta"></p>
           </div>
         </div>
         <!-- The open backing track's actions, like a Studio project's (main.js, from the player's headline). -->
         <div class="preset-header-actions play-header-actions" id="playTrackActions" hidden>
           <tl-button id="playSeparate" size="sm" disabled>Separate instruments</tl-button>
-          <tl-button id="playRename" size="sm" icon="edit" aria-haspopup="dialog" hidden>Rename</tl-button>
           <tl-menu id="playMore" label="More backing track actions">
             <button id="playDownload" type="button" title="Download the entire source as MP3, without the live guitar or playback settings"><tl-icon name="download" size="15"></tl-icon>Download MP3</button>
             <button id="playDelete" type="button" aria-haspopup="dialog" hidden><tl-icon name="trash" size="15"></tl-icon>Delete</button>
@@ -287,7 +286,7 @@
       <p class="host-help" id="outputSupport"></p>
       <p class="host-help" data-workspace="projects">Arm a track to enable its input and meter. Use its monitoring button to hear your instrument.</p>
       <tl-button id="recoverAudio" block variant="danger" icon="power" hidden>Recover audio</tl-button>
-      <div class="host-devices-actions"><tl-button id="refreshDevices" variant="ghost" title="Look for connected audio devices again">Refresh devices</tl-button></div>
+      <tl-button id="refreshDevices" block title="Look for connected audio devices again">Refresh devices</tl-button>
       <h4 class="settings-subheading">Engine</h4>
     </div>
     <div class="settings-panel" id="settingsAdvanced">

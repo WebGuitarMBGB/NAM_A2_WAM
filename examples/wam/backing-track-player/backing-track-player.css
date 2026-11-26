@@ -14,7 +14,7 @@ section{outline:none;background:var(--tl-surface-1,#131615);border-top:1px solid
 :host([placement=top]) #status{padding-inline:16px}
 :host([placement=top]) #list :is(th,td):first-child,:host([placement=top]) #list td.title button{padding-left:0}
 :host([placement=top]) #list :is(th,td):last-child{padding-right:0}
-:host([placement=top]) #list tr[aria-selected=true] td.title{box-shadow:none} /* the row tint and the accent title mark it; an edge bar would sit on the dot */
+:host([placement=top]) #list tr[aria-selected=true] td.title{box-shadow:none} /* rows have no left padding here: the tint and the accent title mark it, an edge bar would cover the title */
 button,input{font:inherit;color:inherit}
 input:focus-visible,#wave:focus-within:has(#waveSeek:focus-visible),button:focus-visible{outline:none;box-shadow:var(--tl-focus-ring,0 0 0 2px #c7f65b)}
 output{font-family:var(--tl-font-mono,monospace);font-variant-numeric:tabular-nums}
@@ -70,8 +70,8 @@ header{display:grid;grid-template-columns:auto auto minmax(90px,130px) auto;just
 /* Same look as the Studio Home table (host.css .studio-projects): uppercase muted head, rows ruled, no panel. */
 #list thead th{position:sticky;top:0;z-index:1;height:32px;background:var(--tl-bg,#090b0b);border-bottom:1px solid var(--tl-border-subtle,#252928);
   color:var(--tl-text-muted,#6f7773);font-size:var(--tl-fs-xs,10px);font-weight:700;letter-spacing:var(--tl-tracking-label,.12em);text-transform:uppercase}
-/* In Play the panel sits on the page gradient: like the Studio Home table, the header has no background of its own (a solid one shows as a band) and scrolls with the rows. */
-:host([placement=top]) #list thead th{position:static;background:none}
+/* In Play the card is solid (host.css .play-along-card): the sticky header takes its surface. */
+:host([placement=top]) #list thead th{background:var(--tl-surface-1,#101312)}
 #list tbody td{color:var(--tl-text-2,#aab1ad);font-size:var(--tl-fs-control,12px);border-bottom:1px solid var(--tl-border-subtle,#252928)}
 #list .origin{width:104px}#list .added{width:136px}#list .duration{width:84px}#list .bpm{width:64px}#list .key{width:68px}
 #list .num{text-align:right;font-family:var(--tl-font-mono,monospace);font-variant-numeric:tabular-nums}
@@ -81,17 +81,17 @@ header{display:grid;grid-template-columns:auto auto minmax(90px,130px) auto;just
 .section-count{margin-left:6px;color:var(--tl-text-faint,#4f5652);font:500 var(--tl-fs-2xs,9px) var(--tl-font-mono,monospace);letter-spacing:0}
 #list tbody tr:has(td:not(.empty)){cursor:pointer}
 #list tbody tr:has(td:not(.empty)):hover{background:var(--tl-surface-2,#151817)}
-#list tr[aria-selected=true]{background:var(--tl-accent-tint,#192017)}
-#list tr[aria-selected=true] td.title{box-shadow:inset 2px 0 0 var(--tl-accent,#c7f65b)}
+/* The open track: a strong accent tint (kept on hover), a 3px bar and an accent title. No LED dot:
+   dots mean on/off switches (.led-toggle). */
+#list tbody tr[aria-selected=true]:has(td:not(.empty)),#list tbody tr[aria-selected=true]:has(td:not(.empty)):hover{background:var(--tl-accent-tint-strong,#25301f)}
+#list tr[aria-selected=true] td.title{box-shadow:inset 3px 0 0 var(--tl-accent,#c7f65b)}
 #list td.title{padding:0}
-#list td.title button{display:grid;grid-template-columns:5px minmax(0,1fr);align-items:center;gap:8px;width:100%;height:40px;padding:0 var(--tl-space-4,16px);background:none;border:0;border-radius:var(--tl-radius-sm,5px);
+#list td.title button{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;width:100%;height:40px;padding:0 var(--tl-space-4,16px);background:none;border:0;border-radius:var(--tl-radius-sm,5px);
   color:var(--tl-text,#f3f5f1);font-size:var(--tl-fs-control,12px);font-weight:600;text-align:left;cursor:pointer}
-#list button[aria-pressed=true]{color:var(--tl-accent,#c7f65b)}
+#list td.title button[aria-pressed=true]{color:var(--tl-accent,#c7f65b)}
 /* The table scrolls, so an outer ring would be clipped: the focus ring sits inside. */
 #list button:focus-visible{box-shadow:inset 0 0 0 2px var(--tl-accent,#c7f65b)}
 #list .name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#list button>i{width:5px;height:5px;border-radius:50%;background:var(--tl-border-strong,#3d433f)}
-#list button[aria-pressed=true]>i{background:var(--tl-accent,#c7f65b);box-shadow:var(--tl-glow-led,none)}
 #list tl-badge{font-size:var(--tl-fs-2xs,9px)}
 #list td.empty{height:40px;color:var(--tl-text-faint,#4f5652);font-size:var(--tl-fs-xs,10px);text-align:center;white-space:normal}
 .wave-container{position:relative;height:clamp(88px,20dvh,240px)}
