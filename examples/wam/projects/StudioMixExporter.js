@@ -168,7 +168,8 @@ export function mixExportAvailability({owned,working,separating,pending,temporar
     return {ready:true,failedIds:[],message:previewEngine.partial?'Export to play along: play over the available instrument mix in Play, without saving. This temporary MP3 lasts for this session.':'Export to play along: turn the instrument mix into a backing track saved in Play. The project itself stays unsaved.'};
   }
   const audio=tracks.filter(track=>track.audio);
-  if(!audio.length)return blocked('Import an audio file before creating a backing track.');
+  // Nothing recorded or imported yet: the empty project already says how to start, so only the title explains.
+  if(!audio.length)return {...blocked('Record or import audio before creating a backing track.'),quiet:true};
   const failed=audio.filter(track=>channels.get(track.id)?.error);
   if(failed.length)return blocked(`Saved audio could not be loaded: ${failed.map(track=>`${track.name} (${channels.get(track.id).error.message})`).join(', ')}. Your saved project is kept. Use Retry on the track.`,failed.map(track=>track.id));
   const loaded=audio.filter(track=>channels.get(track.id)?.buffer).length;

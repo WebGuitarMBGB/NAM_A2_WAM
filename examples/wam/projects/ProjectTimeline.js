@@ -186,7 +186,10 @@ export class ProjectTimeline {
     const wave = this.waves.get(id);
     row.clip.hidden = !wave?.peaks;
     row.note.hidden = Boolean(wave?.peaks);
-    row.note.textContent = !row.track.audio ? 'No audio file' : wave?.state === 'error' ? `${row.track.audio.filename} · not loaded`
+    // An empty track you can record on (owner, guitar/bass) shows where the take will land.
+    const ready = !row.track.audio && !wave?.peaks && Boolean(row.arm) && recordableTrack(row.track);
+    row.lane.classList.toggle('ready', ready);
+    row.note.textContent = ready ? 'Ready to record · arm the track, then Record' : !row.track.audio ? 'No audio file' : wave?.state === 'error' ? `${row.track.audio.filename} · not loaded`
       : `${row.track.audio.filename} · loading…`;
     row.lane.classList.toggle('empty', !wave?.peaks && (!row.track.audio || wave?.state === 'error'));
     if (row.retry) row.retry.hidden = wave?.state !== 'error' || !row.track.audio || !this.onRetry;
@@ -294,8 +297,9 @@ export class ProjectTimeline {
     row.volume.setAttribute('aria-valuetext', volumeLabel(track.volume));
     row.pan.setAttribute('aria-valuetext', panLabel(track.pan));
     const audioChanged = row.track.audio?.url !== track.audio?.url || row.track.audio?.byteSize !== track.audio?.byteSize;
+    const recordableChanged = recordableTrack(row.track) !== recordableTrack(track);
     row.track = track;
-    if (audioChanged) this.drawWave(track.id);
+    if (audioChanged || recordableChanged) this.drawWave(track.id);
     this.renderTakes(track.id);
   }
 

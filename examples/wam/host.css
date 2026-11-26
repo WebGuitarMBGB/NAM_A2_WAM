@@ -228,6 +228,7 @@ body[data-track-sound-edit="true"] :is(#presetNew, #presetCount) { display: none
 /* Its parts keep their height: the dock scrolls instead of squeezing them. */
 .rack-dock > * { flex-shrink: 0; }
 .rack-dock-placeholder { margin: 0; padding: var(--tl-space-4) 30px; }
+body[data-workspace="projects"] .rack-dock[data-no-project] { display: none; }
 body:is([data-workspace="tone"], [data-track-sound-edit="true"]) .rack-dock-placeholder,
 body[data-workspace="projects"]:not([data-track-sound-edit="true"]) .rack-dock > :not(.rack-dock-placeholder) { display: none; }
 .rack-dock-toggle { flex: none; }
@@ -357,6 +358,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .track-row:hover .track-label { background: var(--tl-surface-2); }
 .track-row.selected .track-label { background: var(--tl-surface-4); box-shadow: inset 3px 0 var(--tl-accent); }
 .track-icon { flex: none; display: grid; place-items: center; color: var(--tl-text-2); }
+.track-row.recordable .track-icon { color: var(--tl-accent-muted); }
 .track-row.selected .track-icon { color: var(--tl-accent); }
 .track-strip { flex: 1; min-width: 0; display: grid; gap: 4px; align-content: start; }
 .track-title-row { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 22px; }
@@ -384,6 +386,12 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .track-lane-area { position: relative; flex: 1; display: flex; align-items: center; min-width: 0;
   background: linear-gradient(90deg, var(--tl-border-subtle) 1px, transparent 1px) 0 0 / calc(100% / var(--bars)) 100%; }
 .track-lane.empty .track-lane-note { color: var(--tl-text-muted); font-style: italic; }
+/* Empty track you can record on: a dashed clip-sized zone where the take will land. */
+.track-lane.ready .track-lane-note { flex: 1; display: flex; align-items: center; gap: 8px; height: 62px; padding: 0 12px; color: var(--tl-accent-muted);
+  font: 500 var(--tl-fs-xs) var(--tl-font-ui); font-style: normal; background: color-mix(in srgb, var(--tl-accent-tint) 60%, transparent);
+  border: 1px dashed var(--tl-accent-border); border-radius: var(--tl-radius-sm); }
+.track-lane.ready .track-lane-note::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.track-row.selected .track-lane.ready .track-lane-note { color: var(--tl-accent); border-color: var(--tl-accent-muted); }
 .track-lane-note { padding-left: 10px; }
 .track-lane-note[hidden], .track-clip[hidden], .track-lane-retry[hidden] { display: none; }
 .track-lane-retry { position: relative; z-index: 1; margin-left: 10px; padding: 2px 8px; color: var(--tl-text-2); background: var(--tl-surface-3); border: 1px solid var(--tl-border);
@@ -438,8 +446,14 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 @media (max-width: 760px) { .track-row { grid-template-columns: minmax(0, 1fr); } .project-ruler-row { grid-template-columns: minmax(0, 1fr); }
   .project-ruler-row > span { display: none; }
   .track-lane { min-height: 70px; border-top: 1px solid var(--tl-border-subtle); } }
-.project-tracks-empty { margin: 0; padding: 14px 18px; }
+/* Empty project: one centred call to action; the Add track row below waits for a first track. */
+.project-timeline.no-tracks .project-ruler-row, .project-timeline.no-tracks .timeline-overlay { display: none; }
+.project-tracks-empty { display: grid; justify-items: center; gap: var(--tl-space-3); padding: var(--tl-space-7) var(--tl-space-6); text-align: center; }
 .project-tracks-empty[hidden] { display: none; }
+.project-tracks-empty h3 { margin: 0; font-size: var(--tl-fs-lg); font-weight: 600; }
+.project-tracks-empty p { margin: 0; color: var(--tl-text-muted); font-size: var(--tl-fs-md); line-height: 1.5; }
+.project-tracks-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--tl-space-2); margin-top: var(--tl-space-1); }
+.project-tracks-empty-actions[hidden], .project-tracks-empty:not([hidden]) + .project-add-track-row { display: none; }
 /* Add track: a row under the last track, aligned with the track headers. */
 .project-add-track-row { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); border-top: 1px solid var(--tl-border-subtle); }
 .project-add-track-row tl-button { justify-self: start; margin: 8px 12px; }
@@ -596,8 +610,12 @@ body[data-workspace="projects"] .studio-separation-actions tl-button { height: 3
   body[data-workspace="projects"] .project-timeline { display: flex; flex-direction: column; flex: 1 1 0; min-height: 180px; margin-bottom: 0; }
   body[data-workspace="projects"] .project-timeline[hidden] { display: none; }
   body[data-workspace="projects"] .project-timeline-head { flex: none; }
-  body[data-workspace="projects"] .project-track-viewport { flex: 1 1 0; min-height: 80px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  body[data-workspace="projects"] .project-track-viewport { display: flex; flex-direction: column; flex: 1 1 0; min-height: 80px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  body[data-workspace="projects"] .project-track-viewport > * { flex: none; }
+  body[data-workspace="projects"] .project-track-viewport > .project-tracks-empty { flex: 1 0 auto; align-content: center; }
   body[data-workspace="projects"] .project-ruler-row { position: sticky; top: 0; z-index: 6; }
+  /* Add track stays reachable at the bottom of a long track list, like the ruler at the top. */
+  body[data-workspace="projects"] .project-add-track-row { position: sticky; bottom: 0; z-index: 6; background: var(--tl-surface-1); }
   body[data-workspace="projects"] .projects-empty { margin: auto; }
 }
 @media (max-width: 1099px), (max-height: 649px) {

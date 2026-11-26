@@ -21,6 +21,16 @@ test('one import/new control in the persistent Studio toolbar; ruler and tracks 
   // Add track sits under the last track, not in the header.
   assert.doesNotMatch(header,/id="projectAddTrack"/);
   assert.ok(viewport.indexOf('id="projectTracks"')<viewport.indexOf('id="projectAddTrack"'));
+  // An empty project offers both ways in (record or import); the Add track row waits for a first track.
+  const empty=viewport.slice(viewport.indexOf('id="projectTracksEmpty"'),viewport.indexOf('class="project-add-track-row"'));
+  assert.match(empty,/id="projectEmptyAddTrack"/);assert.match(empty,/id="projectEmptyImport"/);
+  const css=await readFile(new URL('../../examples/wam/host.css',import.meta.url),'utf8');
+  assert.match(css,/\.project-tracks-empty:not\(\[hidden\]\) \+ \.project-add-track-row \{ display: none; \}/);
+  const js=await readFile(new URL('../../examples/wam/projects/ProjectsWorkspace.js',import.meta.url),'utf8');
+  assert.doesNotMatch(js,/add one from an audio file/);
+  // Studio home: no project open, so no rack dock and no track hint at the bottom.
+  assert.match(css,/body\[data-workspace="projects"\] \.rack-dock\[data-no-project\] \{ display: none; \}/);
+  assert.match(js,/toggleAttribute\('data-no-project', !this\.project\)/);
 });
 
 test('track density defaults compact, persists locally and leaves project/audio state untouched',()=>{

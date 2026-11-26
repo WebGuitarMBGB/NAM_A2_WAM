@@ -129,6 +129,8 @@ export class ProjectsWorkspace extends EventTarget {
     this.$('projectDelete').onclick = () => void this.deleteProject();
     this.$('projectResetMix').onclick = () => this.setTracks(structuredClone(this.saved.tracks));
     this.$('projectAddTrack').onclick = () => this.addTrackDialog();
+    this.$('projectEmptyAddTrack').onclick = () => this.addTrackDialog();
+    this.$('projectEmptyImport').onclick = () => this.importAudioDialog();
     this.$('projectsEmptyAction').onclick = () => this.emptyAction?.();
     this.$('projectPlay').onclick = () => (this.player?.playing ? this.player.pause() : this.player?.play());
     if(this.$('projectMasterVolume'))this.$('projectMasterVolume').oninput=event=>this.player?.setMasterVolume(Number(event.target.value)/100);
@@ -1161,7 +1163,7 @@ export class ProjectsWorkspace extends EventTarget {
       // track is saved or temporary. A track that failed to load is reported by a notification and on
       // its row; the button's title still explains why export is unavailable. Neither do waits that
       // end on their own (audio still loading…): the line would appear, then vanish and shift the tracks.
-      help.hidden=!this.owned || Boolean(this.separation?.busy) || state.failedIds.length>0 || state.ready || Boolean(state.transient);
+      help.hidden=!this.owned || Boolean(this.separation?.busy) || state.failedIds.length>0 || state.ready || Boolean(state.transient || state.quiet);
       help.textContent=state.message;
     }
 
@@ -1192,6 +1194,8 @@ export class ProjectsWorkspace extends EventTarget {
     this.$('projectEdit').disabled = this.saving;
     this.$('projectAddTrack').disabled = Boolean(this.saving || this.separation?.busy);
     this.$('projectAddTrack').title = this.separation?.busy ? 'Stop separation before adding a track; partial instruments are preserved.' : 'Add track';
+    this.$('projectEmptyAddTrack').disabled = this.$('projectAddTrack').disabled;
+    this.$('projectEmptyImport').disabled = this.saving || !this.available;
     if (this.saving) state.textContent = this.history?.busy ? 'Updating project…' : 'Saving audio…';
     // Only news is shown: unsaved work, saving, read-only. Nothing to say once everything is saved.
     state.hidden = !this.project || (!this.saving && description?.saveState === 'Saved');
@@ -1237,7 +1241,10 @@ export class ProjectsWorkspace extends EventTarget {
     tempo.title = label?.title ?? '';
     tempo.dataset.bpmSource = label?.source ?? '';
     this.$('projectTracksEmpty').hidden = tracks.length > 0;
-    this.$('projectTracksEmpty').textContent = this.owned ? 'No tracks yet: add one from an audio file.' : 'This project has no tracks yet.';
+    // No ruler or playhead over an empty project: there is nothing to place on it yet.
+    this.$('projectTimeline').classList.toggle('no-tracks', !tracks.length);
+    this.$('projectTracksEmptyText').textContent = this.owned ? 'Record a guitar or bass part, or import an audio file.' : 'This project has no tracks yet.';
+    this.$('projectTracksEmptyActions').hidden = !this.owned;
   }
 
   // The selected track, in the rack dock: a summary line under its sound, or,
@@ -1255,6 +1262,8 @@ export class ProjectsWorkspace extends EventTarget {
       imported.hidden = !metadata;
       imported.textContent = metadata?.kind==='youtube' ? `YouTube source: ${metadata.url} · ${metadata.duration} s` : metadata?.kind==='studio_mix' ? `Imported from Studio project ${metadata.sourceProjectId}, mix ${metadata.sourceTrackId}.` : metadata?.kind==='bundled' ? 'Imported from the Play backing library.' : metadata?.kind==='play_backing' ? (metadata.source==='youtube' ? `From a YouTube video saved in Play: ${metadata.url}` : 'Imported from My tracks in Play.') : metadata ? 'Imported from a local file.' : '';
     }
+    // Studio home (no project open): no track to select, so no dock at all.
+    this.$('rackDock')?.toggleAttribute('data-no-project', !this.project);
     if (!placeholder) return;
     // Accompaniment tracks play as recorded: nothing to say about their sound.
     placeholder.hidden = Boolean(track) && !usesTrackPreset(track);

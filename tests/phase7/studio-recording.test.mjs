@@ -140,6 +140,18 @@ test('a live waveform renders before an AudioFile exists and survives rebuilding
   row.renderer=null;timeline.drawWave(1);assert.equal(rendered.length,2);
 });
 
+test('an empty track you can record on shows a ready zone; other empty tracks keep No audio file',async()=>{
+  const {ProjectTimeline}=await import('../../examples/wam/projects/ProjectTimeline.js');
+  const timeline=Object.create(ProjectTimeline.prototype);timeline.waves=new Map();
+  const make=(track,arm)=>{const classes=new Set();return {classes,row:{track,arm,clip:{style:{}},note:{},lane:{classList:{toggle(name,on){on?classes.add(name):classes.delete(name);}}},clipName:{},wave:{}}};};
+  const mine=make({id:1,audio:null,origin:'personal',instrument:'guitar'},{}),drums=make({id:2,audio:null,origin:'original',instrument:'drums'},{}),shared=make({id:3,audio:null,origin:'personal',instrument:'guitar'},null);
+  timeline.rows=new Map([[1,mine.row],[2,drums.row],[3,shared.row]]);
+  for(const id of [1,2,3])timeline.drawWave(id);
+  assert.equal(mine.classes.has('ready'),true);assert.match(mine.row.note.textContent,/Ready to record/);
+  assert.equal(drums.classes.has('ready'),false);assert.equal(drums.row.note.textContent,'No audio file');
+  assert.equal(shared.classes.has('ready'),false,'a shared viewer cannot arm, so no ready zone');
+});
+
 test('every track type has a post-fader meter; voice changes and removed tracks release meter connections',async()=>{
   const {TrackMeters}=await import('../../examples/wam/projects/TrackMeters.js');
   const calls=[],levels=[],makeNode=id=>({connect(a){calls.push(['connect',id,a]);},disconnect(a){calls.push(['disconnect',id,a]);}});

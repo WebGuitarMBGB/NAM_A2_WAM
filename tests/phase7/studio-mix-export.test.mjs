@@ -72,6 +72,8 @@ test('export availability explains unsaved, loading, failed, unsupported and rea
   assert.equal(state(input).ready,true);
   assert.equal(state({...input,pending:true}).ready,true);assert.match(state({...input,pending:true}).message,/saved in Play.*project itself stays unsaved/);
   assert.match(state({...input,separating:true}).message,/Stop separation/);
+  // No audio yet: the menu entry says why in its title, but no help line repeats the empty-project prompt.
+  const empty=state({...input,tracks:[{id:3,name:'Guitar'}]});assert.equal(empty.ready,false);assert.equal(empty.quiet,true);assert.match(empty.message,/Record or import audio/);
   assert.match(state({...input,toneReady:false}).message,/Preparing.*Play/);
   const unloaded=new Map([[1,{buffer:{duration:2}}],[2,{loading:true}]]);
   assert.match(state({...input,channels:unloaded}).message,/1\/2/);
