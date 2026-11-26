@@ -1,21 +1,28 @@
-/* Standalone sign-in pages; mirrors the rack palette from host.css. */
+/* Standalone sign-in pages. Rails pages cannot load the rack's design tokens,
+   so these values copy the Lime theme from examples/wam/ui/tokens.css. */
 :root {
   color-scheme: dark;
-  --host-bg: #090a0d; --host-card: #1b1a21; --host-line: #302d39;
-  --host-text: #f1eef7; --host-muted: #8f8a9a; --host-accent: #9f82ff;
+  --auth-bg: #090b0b; --auth-card: #131615; --auth-input: #151817;
+  --auth-line: #303532; --auth-line-hover: #4d5651;
+  --auth-text: #f3f5f1; --auth-text-2: #aab1ad; --auth-muted: #6f7773;
+  --auth-accent: #c7f65b; --auth-accent-hover: #d6ff76; --auth-on-accent: #0b0d0a;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; color: var(--host-text); background: var(--host-bg); }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; color: var(--auth-text); background: var(--auth-bg); }
 .auth-shell { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
-.auth-card { width: min(420px, 100%); padding: 24px; background: var(--host-card); border: 1px solid var(--host-line); border-radius: 12px; }
-.auth-kicker { margin: 0; color: #777180; font-size: 10px; font-weight: 800; letter-spacing: .2em; }
-.auth-card h1 { margin: 6px 0 10px; color: #b09aff; font-size: 21px; letter-spacing: -.02em; }
-.auth-help { color: var(--host-muted); font-size: 13px; line-height: 1.45; }
+.auth-card { width: min(420px, 100%); padding: 24px; background: var(--auth-card); border: 1px solid var(--auth-line); border-radius: 12px; }
+.auth-kicker { margin: 0; color: var(--auth-muted); font-size: 10px; font-weight: 800; letter-spacing: .2em; }
+.auth-card h1 { margin: 6px 0 10px; color: var(--auth-text); font-size: 21px; letter-spacing: -.02em; }
+.auth-help { color: var(--auth-text-2); font-size: 13px; line-height: 1.45; }
 .auth-error { color: #ffb4c0; font-size: 13px; }
 .auth-form { display: grid; gap: 8px; margin: 16px 0; }
-.auth-form label { color: #aaa4b4; font-size: 12px; }
-.auth-form input { min-height: 38px; padding: 0 10px; color: var(--host-text); background: #111116; border: 1px solid var(--host-line); border-radius: 8px; font: inherit; }
-.auth-form input[type=submit], .auth-button { min-height: 38px; margin-top: 6px; padding: 9px 16px; color: #0b0a10; background: var(--host-accent); border: 0; border-radius: 8px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
-a { color: #bcaeff; }
-:focus-visible { outline: 2px solid var(--host-accent); outline-offset: 2px; }
+.auth-form label { color: var(--auth-text-2); font-size: 12px; }
+.auth-form input { min-height: 38px; padding: 0 10px; color: var(--auth-text); background: var(--auth-input); border: 1px solid var(--auth-line); border-radius: 8px; font: inherit; }
+.auth-form input:hover { border-color: var(--auth-line-hover); }
+.auth-form input[type=submit], .auth-button { display: inline-block; min-height: 38px; margin-top: 6px; padding: 9px 16px; color: var(--auth-on-accent); background: var(--auth-accent); border: 0; border-radius: 8px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.auth-form input[type=submit]:hover, .auth-button:hover { background: var(--auth-accent-hover); }
+a { color: var(--auth-accent); }
+a:hover { color: var(--auth-accent-hover); }
+:focus-visible { outline: 2px solid var(--auth-accent); outline-offset: 2px; }
