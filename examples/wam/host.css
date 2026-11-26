@@ -53,7 +53,7 @@ body[data-host-nav="collapsed"] .host-nav-item > .host-kbd { display: none; }
 /* Sidebar: flat sections separated by rules, as in the mockup. */
 /* z-index: above the stages, so the collapse toggle on its border is not covered. */
 .host-sidebar { position: sticky; z-index: 11; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column;
-  background: var(--tl-surface-0); border-right: 1px solid var(--tl-border-subtle); scrollbar-width: thin; scrollbar-color: var(--tl-border) transparent; }
+  background: var(--tl-sidebar-bg); border-right: 1px solid var(--tl-border); scrollbar-width: thin; scrollbar-color: var(--tl-border) transparent; }
 .host-sidebar[hidden] { display: none; }
 /* Navigation column (HostNav.js): entries on top, Settings/Account stacked at the bottom; collapses to an icon rail. */
 body[data-host-nav="collapsed"] .host-shell { --host-nav-width: 56px; }
@@ -70,7 +70,7 @@ body[data-host-nav="collapsed"] .host-shell { --host-nav-width: 56px; }
 .host-nav-item.account-chip { min-height: 44px; padding: 4px 6px; border-radius: var(--tl-radius-md); }
 .account-chip .account-avatar { width: 28px; height: 28px; }
 .host-nav-item { position: relative; }
-.host-nav-item[data-alert]::after { content: ""; position: absolute; top: 8px; left: 24px; width: 7px; height: 7px; border-radius: 50%; background: var(--tl-warning); box-shadow: 0 0 0 2px var(--tl-surface-0); }
+.host-nav-item[data-alert]::after { content: ""; position: absolute; top: 8px; left: 24px; width: 7px; height: 7px; border-radius: 50%; background: var(--tl-warning); box-shadow: 0 0 0 2px var(--tl-sidebar-bg); }
 body[data-host-nav="collapsed"] .host-nav-item { justify-content: center; padding: 0; }
 body[data-host-nav="collapsed"] .host-nav-item > span:not(.account-avatar) { display: none; }
 /* Collapse toggle: the last entry of the column (a chevron, not a Back button), under the account. */
@@ -224,7 +224,7 @@ body[data-track-sound-edit="true"] :is(#presetNew, #presetCount) { display: none
    glued to the bottom of the screen at its natural height (at most 70%, then it
    scrolls). Collapsed, only its header stays. In Studio it shows the sound of
    the track being edited (TrackSoundEditor), otherwise a placeholder. */
-.rack-dock { display: flex; flex-direction: column; min-width: 0; background: var(--tl-surface-0); border-top: 1px solid var(--tl-border-subtle); }
+.rack-dock { display: flex; flex-direction: column; min-width: 0; background: var(--tl-sidebar-bg); border-top: 1px solid var(--tl-border); }
 /* Its parts keep their height: the dock scrolls instead of squeezing them. */
 .rack-dock > * { flex-shrink: 0; }
 .rack-dock-placeholder { margin: 0; padding: var(--tl-space-4) 30px; }
@@ -232,7 +232,7 @@ body:is([data-workspace="tone"], [data-track-sound-edit="true"]) .rack-dock-plac
 body[data-workspace="projects"]:not([data-track-sound-edit="true"]) .rack-dock > :not(.rack-dock-placeholder) { display: none; }
 .rack-dock-toggle { flex: none; }
 /* Compact dock header: one slim row (title + origin on the left, controls on the right). */
-.rack-dock > .rack-header { min-height: 0; padding: var(--tl-space-3) 30px; gap: var(--tl-space-3); }
+.rack-dock > .rack-header { min-height: 0; padding: var(--tl-space-3) 30px; gap: var(--tl-space-3); background: var(--tl-sidebar-bg); } /* same surface as the dock, no darker header tint */
 .rack-dock .rack-kicker { font-size: var(--tl-fs-2xs); }
 .rack-dock .preset-title-row { margin-top: 2px; }
 .rack-dock .rack-header .preset-title-row h2 { font-size: 16px; line-height: 1.25; }
@@ -263,8 +263,8 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
   .rack-stage:has(backing-track-player[view="track"]) { flex: 1 0 auto; }
   .play-along-card > backing-track-player[view="track"] { min-height: 0; overflow: visible; }
   .rack-dock { max-height: min(var(--rack-dock-fit, 70dvh), 70dvh); overflow: auto; scrollbar-width: thin; box-shadow: 0 -12px 28px rgba(0, 0, 0, .22); }
-  /* Sticky over the scrolled chains: the translucent header tint sits on the dock's opaque surface. */
-  .rack-dock > .rack-header { position: sticky; top: 0; z-index: 4; background: linear-gradient(var(--tl-workspace-header), var(--tl-workspace-header)), var(--tl-surface-0); }
+  /* Sticky over the scrolled chains: it keeps the dock's opaque surface. */
+  .rack-dock > .rack-header { position: sticky; top: 0; z-index: 4; }
   .host-workspace:has(backing-track-player[view="track"]) .rack-dock { flex: 0 1 auto; }
   /* Studio keeps room for the timeline above a track's sound. */
   body[data-workspace="projects"] .rack-dock { max-height: min(var(--rack-dock-fit, 40dvh), 40dvh); }
