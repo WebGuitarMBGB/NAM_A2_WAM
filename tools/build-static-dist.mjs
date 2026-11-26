@@ -1,5 +1,5 @@
 import {inspectDirectAssets,copyDirectAssets} from './direct-webnn-distribution.mjs';
-import { cp, mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -24,12 +24,15 @@ if (!noRegenerate) run(join(root, 'tools/regenerate-factory-assets.sh'), []);
 if (!noBuild) run('cmake', ['--build', join(root, 'build-wasm'), '-j', '8']);
 await rm(dist, {recursive: true, force: true});
 await mkdir(dist, {recursive: true});
+// The rack entry point imports sibling modules directly, so ship every host
+// module at this level. Subdirectories still follow the product asset lists.
+const hostModules = (await readdir(join(root, 'examples/wam'), {withFileTypes: true}))
+  .filter(entry => entry.isFile() && entry.name.endsWith('.js'))
+  .map(entry => entry.name);
 for (const [source, target] of [
-  ['examples/wam/index.html', 'index.html'], ['examples/wam/config.js', 'config.js'], ['examples/wam/host.css', 'host.css'], ['examples/wam/main.js', 'main.js'],
-  ['examples/wam/CabinetRouting.js', 'CabinetRouting.js'], ['examples/wam/OutputDeviceManager.js', 'OutputDeviceManager.js'],
-  ['examples/wam/SourceManager.js', 'SourceManager.js'], ['examples/wam/AudioDevicePreferences.js', 'AudioDevicePreferences.js'], ['examples/wam/assets', 'assets'],
-  ['examples/wam/WamPluginRegistry.js', 'WamPluginRegistry.js'], ['examples/wam/PluginCard.js', 'PluginCard.js'], ['examples/wam/account', 'account'],
-  ...['EngineStatus.js','SettingsView.js','Workspaces.js','RackDock.js','PlayLive.js','TunerView.js','FxRack.js','FxRackView.js','AudioLevel.js','FxChain.js','FxChainView.js','fx-chain.css'].map(name=>[`examples/wam/${name}`,name]),
+  ...hostModules.map(name => [`examples/wam/${name}`, name]),
+  ['examples/wam/index.html', 'index.html'], ['examples/wam/host.css', 'host.css'], ['examples/wam/fx-chain.css', 'fx-chain.css'],
+  ['examples/wam/assets', 'assets'], ['examples/wam/account', 'account'],
   ['examples/wam/backing-track-player', 'backing-track-player'], ['examples/wam/ui', 'ui'], ['examples/wam/projects', 'projects'],
   ...(includeResearch ? [['examples/wam/source-separation', 'source-separation']] : STUDIO_RUNTIME_ASSETS.map(name => [`examples/wam/source-separation/${name}`, `source-separation/${name}`])),
   ['examples/wam/fx-test', 'fx-test'], ['examples/wam/wamPlugins', 'wamPlugins'],

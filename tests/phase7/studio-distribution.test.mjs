@@ -6,6 +6,17 @@ import {existsSync,readFileSync} from 'node:fs';
 import {STUDIO_RUNTIME_ASSETS} from '../../examples/wam/projects/StudioRuntimeAssets.js';
 
 const directory = new URL('../../dist/NAM_A2_WAM/source-separation/', import.meta.url);
+
+test('the product distribution includes every root rack JavaScript module', async () => {
+  const source = new URL('../../examples/wam/', import.meta.url);
+  const dist = new URL('../', directory);
+  const rootModules = (await readdir(source, {withFileTypes: true}))
+    .filter(entry => entry.isFile() && entry.name.endsWith('.js'));
+  for (const {name} of rootModules) {
+    await access(new URL(name, dist));
+  }
+});
+
 test('the product distribution keeps waveform dependencies without the separation laboratory, including the native model assets', async () => {
   assert.deepEqual((await readdir(directory)).sort(), [...new Set(STUDIO_RUNTIME_ASSETS.map(path => path.split('/')[0]))].sort());
   for (const file of ['renderer.js', 'renderer-utils.js', 'event-emitter.js', 'LICENSE', 'NOTICE.md', 'integrity.json']) {
