@@ -318,6 +318,36 @@ After the first deployment, check `https://$APP_HOST/up`, open
 console and test delivery of a sign-in email. Register the production HTTPS
 callback with TONE3000.
 
+### Deploy from GitHub Actions
+
+`.github/workflows/deploy.yml` deploys when the `www` branch moves, or from the
+Actions tab. It fetches the pinned `third_party` sources
+(`tools/fetch-third-party.sh`), builds the WASM with Emscripten 6.0.9, runs
+`npm test` and `bin/rails test`, then runs `bin/kamal deploy` with the
+settings of the GitHub `production` environment, which accepts only `www`.
+Runs are queued, never cancelled mid-deploy.
+
+One-time setup, with admin rights on the repository:
+
+```sh
+ssh-keygen -t ed25519 -N "" -C "github-actions@fretwork.eu" -f ~/.ssh/fretwork_deploy
+ssh root@92.60.37.247 'cat >> ~/.ssh/authorized_keys' < ~/.ssh/fretwork_deploy.pub
+web/bin/github-deploy-setup ~/.ssh/fretwork_deploy --dry-run   # names only
+web/bin/github-deploy-setup ~/.ssh/fretwork_deploy
+```
+
+The script copies `web/.env.production` into environment variables and
+secrets, plus `config/master.key`, the deploy key and this machine's
+`known_hosts` entry for the VPS (a changed host key stops the deploy). Rerun it
+after changing `.env.production`. The VPS firewall must accept SSH from GitHub
+runners. Then deploy:
+
+```sh
+git push origin main:www
+```
+
+`bin/kamal deploy` from a laptop keeps working with `.env.production`.
+
 For plain Docker, run `web/bin/rack-sync` and `docker build -t nam-rack web`
 from the root. Run with `-v nam_storage:/rails/storage -p 80:80` and the
 production variables above.

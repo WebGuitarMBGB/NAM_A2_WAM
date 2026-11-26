@@ -16,24 +16,8 @@ done
 echo "  node $(node --version), cmake $(cmake --version | head -1 | cut -d' ' -f3), emcmake OK"
 
 echo ""
-echo "==> third_party/wam-examples"
-WAM_DIR="$REPO_ROOT/third_party/wam-examples"
-if [[ ! -d "$WAM_DIR" ]]; then
-  git clone https://github.com/webaudiomodules/wam-examples "$WAM_DIR"
-else
-  echo "  Directory exists, updating submodules"
-fi
-git -C "$WAM_DIR" submodule update --init --recursive
-
-echo ""
-echo "==> third_party/NeuralAmpModelerCore"
-NAM_DIR="$REPO_ROOT/third_party/NeuralAmpModelerCore"
-if [[ ! -d "$NAM_DIR" ]]; then
-  git clone https://github.com/sdatkinson/NeuralAmpModelerCore "$NAM_DIR"
-else
-  echo "  Directory exists, updating submodules"
-fi
-git -C "$NAM_DIR" submodule update --init --depth 1
+echo "==> third_party (pinned in tools/fetch-third-party.sh)"
+"$SCRIPT_DIR/fetch-third-party.sh"
 
 echo ""
 echo "==> Building WASM"

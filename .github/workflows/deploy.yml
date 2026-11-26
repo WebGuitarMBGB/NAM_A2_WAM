@@ -1,0 +1,135 @@
+# Deploys https://fretwork.eu with Kamal when the www branch moves:
+#   git push origin main:www
+# It can also be started from the Actions tab (Run workflow, branch www).
+# The production environment holds the secrets and only accepts www.
+name: Deploy fretwork.eu
+
+on:
+  push:
+    branches: [ www ]
+  workflow_dispatch:
+
+# One deploy at a time; a new push waits instead of cutting a deploy short.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  EMSDK_VERSION: 6.0.9
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: https://fretwork.eu
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # Same sources and toolchain as a laptop (tools/setup.sh, .devcontainer).
+      - name: Fetch pinned third-party sources
+        run: tools/fetch-third-party.sh
+
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+
+      - name: Cache the WASM build
+        uses: actions/cache@v6
+        with:
+          path: build-wasm
+          key: wasm-${{ env.EMSDK_VERSION }}-${{ hashFiles('CMakeLists.txt', 'src/nam-wasm/**', 'tools/fetch-third-party.sh') }}
+
+      - name: Build the NAM WASM
+        run: |
+          emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-wasm -j "$(nproc)"
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          working-directory: web
+          ruby-version: .ruby-version
+          bundler-cache: true
+
+      # dist/ and web/public/rack/, which the distribution and rack tests read.
+      # The Kamal pre-build hook assembles them again from the same checkout.
+      - name: Assemble the rack
+        run: web/bin/rack-sync
+
+      # A deploy runs the pending migrations on the production database:
+      # nothing ships unless both suites pass.
+      - name: Run the JavaScript tests
+        run: npm test
+
+      - name: Run the Rails tests
+        working-directory: web
+        run: bin/rails test
+
+      - name: Load the deploy SSH key
+        uses: webfactory/ssh-agent@v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      # Pins the VPS host key: a different key aborts the deploy.
+      - name: Trust the server host key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+        env:
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Lets the Kamal builder use the GitHub Actions layer cache (config/deploy.yml).
+      - name: Expose the GitHub runtime for the Docker cache
+        uses: crazy-max/ghaction-github-runtime@v4
+
+      - name: Write the Rails master key
+        working-directory: web
+        run: |
+          umask 077
+          printf '%s' "$RAILS_MASTER_KEY" > config/master.key
+        env:
+          RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
+
+      # config/deploy.yml reads these instead of web/.env.production;
+      # .kamal/secrets passes the secret ones to the container.
+      - name: Deploy with Kamal
+        working-directory: web
+        run: bin/kamal deploy
+        env:
+          FRETWORK_SERVER: ${{ vars.FRETWORK_SERVER }}
+          APP_HOST: ${{ vars.APP_HOST }}
+          APP_HOST_ALIASES: ${{ vars.APP_HOST_ALIASES }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_ADDRESS: ${{ vars.SMTP_ADDRESS }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          LITESTREAM_REPLICA_BUCKET: ${{ vars.LITESTREAM_REPLICA_BUCKET }}
+          LITESTREAM_REPLICA_ENDPOINT: ${{ vars.LITESTREAM_REPLICA_ENDPOINT }}
+          LITESTREAM_REPLICA_REGION: ${{ vars.LITESTREAM_REPLICA_REGION || 'auto' }}
+          LITESTREAM_ACCESS_KEY_ID: ${{ secrets.LITESTREAM_ACCESS_KEY_ID }}
+          LITESTREAM_SECRET_ACCESS_KEY: ${{ secrets.LITESTREAM_SECRET_ACCESS_KEY }}
+          # Off unless the variable says otherwise: YouTube blocks the VPS IP.
+          YOUTUBE_IMPORT_ENABLED: ${{ vars.YOUTUBE_IMPORT_ENABLED || 'false' }}

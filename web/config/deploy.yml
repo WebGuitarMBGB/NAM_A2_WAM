@@ -5,23 +5,28 @@
   require "dotenv"
   require "json"
   Dotenv.load(ENV.fetch("KAMAL_ENV_FILE", ".env.production"))
+
+  # GitHub Actions passes an undefined variable as an empty string: treat a
+  # blank value as unset, so defaults apply and required settings fail loudly.
+  setting = ->(name, default = nil) { value = ENV[name].to_s.strip; value.empty? ? default : value }
+  required = ->(name) { setting.(name) or raise KeyError, "#{name} is not set (web/.env.production or the environment)" }
+  app_host_aliases = setting.("APP_HOST_ALIASES", "").split(",").map(&:strip).reject(&:empty?)
 %>
-<% app_host_aliases = ENV.fetch("APP_HOST_ALIASES", "").split(",").map(&:strip).reject(&:empty?) %>
 service: web
 image: web
 
 servers:
   web:
-    - <%= ENV.fetch("FRETWORK_SERVER").to_json %>
+    - <%= required.("FRETWORK_SERVER").to_json %>
 
 ssh:
-  user: <%= ENV.fetch("FRETWORK_SSH_USER", "root").to_json %>
-  port: <%= Integer(ENV.fetch("FRETWORK_SSH_PORT", "22")) %>
+  user: <%= setting.("FRETWORK_SSH_USER", "root").to_json %>
+  port: <%= Integer(setting.("FRETWORK_SSH_PORT", "22")) %>
 
 proxy:
   ssl: true
   # Aliases share the certificate; Rails redirects them to APP_HOST.
-  hosts: <%= [ENV.fetch("APP_HOST"), *app_host_aliases].to_json %>
+  hosts: <%= [required.("APP_HOST"), *app_host_aliases].to_json %>
   app_port: 80
   healthcheck:
     path: /up
@@ -35,35 +40,35 @@ env:
     - RAILS_MASTER_KEY
     - SMTP_USERNAME
     - SMTP_PASSWORD
-<% if ENV["LITESTREAM_REPLICA_BUCKET"].to_s != "" %>
+<% if setting.("LITESTREAM_REPLICA_BUCKET") %>
     - LITESTREAM_ACCESS_KEY_ID
     - LITESTREAM_SECRET_ACCESS_KEY
 <% end %>
-<% if ENV["R2_BUCKET"].to_s != "" %>
+<% if setting.("R2_BUCKET") %>
     - R2_ACCESS_KEY_ID
     - R2_SECRET_ACCESS_KEY
 <% end %>
   clear:
-    APP_HOST: <%= ENV.fetch("APP_HOST").to_json %>
+    APP_HOST: <%= required.("APP_HOST").to_json %>
 <% if app_host_aliases.any? %>
     APP_HOST_ALIASES: <%= app_host_aliases.join(",").to_json %>
 <% end %>
-    MAIL_FROM: <%= ENV.fetch("MAIL_FROM").to_json %>
-    SMTP_ADDRESS: <%= ENV.fetch("SMTP_ADDRESS").to_json %>
-    SMTP_PORT: <%= Integer(ENV.fetch("SMTP_PORT", "587")) %>
-    SMTP_AUTHENTICATION: <%= ENV.fetch("SMTP_AUTHENTICATION", "plain").to_json %>
+    MAIL_FROM: <%= required.("MAIL_FROM").to_json %>
+    SMTP_ADDRESS: <%= required.("SMTP_ADDRESS").to_json %>
+    SMTP_PORT: <%= Integer(setting.("SMTP_PORT", "587")) %>
+    SMTP_AUTHENTICATION: <%= setting.("SMTP_AUTHENTICATION", "plain").to_json %>
     SOLID_QUEUE_IN_PUMA: true
     # "false" hides the YouTube import (YouTube blocks datacenter IPs).
-    YOUTUBE_IMPORT_ENABLED: <%= ENV.fetch("YOUTUBE_IMPORT_ENABLED", "true").to_json %>
-<% if ENV["LITESTREAM_REPLICA_BUCKET"].to_s != "" %>
-    LITESTREAM_REPLICA_BUCKET: <%= ENV.fetch("LITESTREAM_REPLICA_BUCKET").to_json %>
-    LITESTREAM_REPLICA_ENDPOINT: <%= ENV.fetch("LITESTREAM_REPLICA_ENDPOINT", "").to_json %>
-    LITESTREAM_REPLICA_REGION: <%= ENV.fetch("LITESTREAM_REPLICA_REGION", "").to_json %>
+    YOUTUBE_IMPORT_ENABLED: <%= setting.("YOUTUBE_IMPORT_ENABLED", "true").to_json %>
+<% if setting.("LITESTREAM_REPLICA_BUCKET") %>
+    LITESTREAM_REPLICA_BUCKET: <%= required.("LITESTREAM_REPLICA_BUCKET").to_json %>
+    LITESTREAM_REPLICA_ENDPOINT: <%= setting.("LITESTREAM_REPLICA_ENDPOINT", "").to_json %>
+    LITESTREAM_REPLICA_REGION: <%= setting.("LITESTREAM_REPLICA_REGION", "").to_json %>
 <% end %>
-<% if ENV["R2_BUCKET"].to_s != "" %>
+<% if setting.("R2_BUCKET") %>
     # Active Storage on Cloudflare R2 (config/storage.yml).
-    R2_BUCKET: <%= ENV.fetch("R2_BUCKET").to_json %>
-    R2_ENDPOINT: <%= ENV.fetch("R2_ENDPOINT").to_json %>
+    R2_BUCKET: <%= required.("R2_BUCKET").to_json %>
+    R2_ENDPOINT: <%= required.("R2_ENDPOINT").to_json %>
 <% end %>
 
 aliases:
@@ -76,5 +81,10 @@ volumes:
   - "web_storage:/rails/storage"
 
 builder:
-  arch: <%= ENV.fetch("FRETWORK_ARCH", "amd64").to_json %>
+  arch: <%= setting.("FRETWORK_ARCH", "amd64").to_json %>
   context: .
+<% if ENV["GITHUB_ACTIONS"] == "true" %>
+  # GitHub Actions keeps Docker layers between deploys (.github/workflows/deploy.yml).
+  cache:
+    type: gha
+<% end %>

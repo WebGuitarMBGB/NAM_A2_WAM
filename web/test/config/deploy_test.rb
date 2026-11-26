@@ -16,6 +16,7 @@ class DeployTest < ActiveSupport::TestCase
       "APP_HOST_ALIASES" => nil,
       "R2_BUCKET" => nil,
       "YOUTUBE_IMPORT_ENABLED" => nil,
+      "GITHUB_ACTIONS" => nil,
       "KAMAL_ENV_FILE" => Rails.root.join("tmp/no-such-deploy.env").to_s
     )
   end
@@ -79,6 +80,26 @@ class DeployTest < ActiveSupport::TestCase
   test "passes the YouTube import switch to the app" do
     ENV["YOUTUBE_IMPORT_ENABLED"] = "false"
     assert_equal "false", deployment_config.env.clear.fetch("YOUTUBE_IMPORT_ENABLED")
+  end
+
+  test "caches Docker layers in GitHub Actions only" do
+    assert_nil deployment_config.builder.to_h["cache"]
+    ENV["GITHUB_ACTIONS"] = "true"
+    assert_equal({ "type" => "gha" }, deployment_config.builder.to_h["cache"])
+  end
+
+  test "treats blank variables, as GitHub Actions passes undefined ones, as unset" do
+    ENV.update("SMTP_PORT" => "", "APP_HOST_ALIASES" => "", "R2_BUCKET" => "", "LITESTREAM_REPLICA_BUCKET" => " ")
+    config = deployment_config
+
+    assert_equal 587, config.env.clear.fetch("SMTP_PORT")
+    assert_equal [ "rack.example.com" ], config.proxy.hosts
+    assert_not config.env.clear.key?("R2_BUCKET")
+    assert_not config.env.clear.key?("LITESTREAM_REPLICA_BUCKET")
+
+    ENV["APP_HOST"] = ""
+    error = assert_raises(KeyError) { deployment_config }
+    assert_match "APP_HOST is not set", error.message
   end
 
   test "reads unset settings and secrets from the env file without overriding the shell" do
