@@ -1,3 +1,4 @@
+import {SETTINGS_ORDER} from '../SettingsView.js';
 import AccountApi from './api.js';
 import Account from './Account.js';
 import AccountFavorites, {encodeAsset} from './AccountFavorites.js';
@@ -23,7 +24,7 @@ export function setupAccount({NamPlugin, CabinetPlugin, ModelFavorites, ImpulseR
   if (!api.available) {
     return {account: null, factoryStore, attach: async ({settings, captureState, applyState, watchRack, suggestName, report}) => {
       guestRack = await captureState();
-      settings?.addSection({id: 'account', label: 'Account', icon: 'user', order: 3, render: (container) => {
+      settings?.addSection({id: 'account', label: 'Account', icon: 'user', order: SETTINGS_ORDER.account, render: (container) => {
         const note = Object.assign(document.createElement('p'), {className: 'host-help',
           textContent: 'Accounts are available on the online rack. Here, presets and favorites are stored in this browser.'});
         container.append(Object.assign(document.createElement('h3'), {textContent: 'Account'}), note);

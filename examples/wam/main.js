@@ -21,12 +21,12 @@ import {FxChain} from './FxChain.js';
 import {FxRack} from './FxRack.js';
 import {FxRackView} from './FxRackView.js';
 import {EngineStatus} from './EngineStatus.js';
-import {SettingsView} from './SettingsView.js';
+import {SettingsView, SETTINGS_ORDER} from './SettingsView.js';
 import {TrackControlStyle} from './ui/TrackControlStyle.js';
 import {registerAppearance} from './ui/Appearance.js';
 import {Workspaces} from './Workspaces.js';
 import {HostNav} from './HostNav.js';
-import {AudioDevicesDialog} from './AudioDevicesDialog.js';
+import {AudioDevicesStatus} from './AudioDevicesStatus.js';
 import {registerStudioSettings} from './projects/StudioSettings.js';
 import {StudioLayout} from './projects/StudioLayout.js';
 import {RackDock} from './RackDock.js';
@@ -67,19 +67,21 @@ let chain, chainView, rack, trackTones, playAlong, playLive;
 let projects;
 // The open project plays beside the rack's live guitar, in both workspaces.
 const projectPlayer = new ProjectPlayer(context);
-const settings = new SettingsView({button: $('#settingsButton')});
+// An audio alert (recovery, no input device) opens Settings on Audio.
+let audioStatus = null;
+const settings = new SettingsView({button: $('#settingsButton'), prefer: () => audioStatus?.alert ? 'audio' : null});
 registerAppearance(settings, undefined, new TrackControlStyle());
 const engine = new EngineStatus({element: $('#engineStatus'), context});
 const hostNav = new HostNav({nav: $('#hostSidebar'), toggle: $('#hostNavToggle')});
 const workspaces = new Workspaces({control: hostNav});
-new AudioDevicesDialog({dialog: $('#audioDevicesDialog'), nav: hostNav, item: $('[data-nav="devices"]'), recover: $('#recoverAudio'), input: $('#inputDevice')});
+audioStatus = new AudioDevicesStatus({item: $('#settingsButton'), recover: $('#recoverAudio'), input: $('#inputDevice')});
 new StudioLayout({densityControl: $('#projectTrackDensity')});
 const rackDock = new RackDock({button: $('#rackDockToggle'), dock: $('#rackDock')});
 const linkedProject = takeLinkedProject();
 if (linkedProject) workspaces.show('projects');
 // Settings > Audio: what the browser chose (it does not let a page set the buffer size).
 const milliseconds = (seconds) => Number.isFinite(seconds) && seconds > 0 ? `${(seconds * 1000).toFixed(1)} ms` : 'Not reported';
-settings.addSection({id: 'audio', label: 'Audio', icon: 'audio', order: 1, render: (container) => {
+settings.addSection({id: 'audio', label: 'Audio', icon: 'audio', order: SETTINGS_ORDER.audio, element: $('#audioDevicesBody'), render: (container) => {
   const facts = document.createElement('dl');
   facts.className = 'settings-facts';
   const latency = (context.baseLatency || 0) + (context.outputLatency || 0);
@@ -90,9 +92,9 @@ settings.addSection({id: 'audio', label: 'Audio', icon: 'audio', order: 1, rende
   }
   const note = Object.assign(document.createElement('p'), {className: 'host-help',
     textContent: 'The browser sets these values for the selected output device. NAM A2 models run at 48 kHz.'});
-  container.append(Object.assign(document.createElement('h3'), {textContent: 'Audio'}), note, facts);
+  container.append(note, facts);
 }});
-settings.addSection({id: 'general', label: 'General', icon: 'sliders', order: 2, element: $('#settingsGeneral')});
+settings.addSection({id: 'advanced', label: 'Advanced', icon: 'settings', order: SETTINGS_ORDER.advanced, element: $('#settingsAdvanced')});
 
 
 
@@ -437,7 +439,7 @@ async function initialize() {
       recoverAudio();
     }
   });
-  // A device change, or Refresh in the sidebar's Audio devices block.
+  // A device change, or Refresh devices in Settings > Audio.
   const syncDevices = () => {
     deviceRefresh = deviceRefresh.catch(() => {}).then(async () => {
     const wasLive = liveInputEnabled;

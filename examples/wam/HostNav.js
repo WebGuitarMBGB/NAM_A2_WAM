@@ -1,10 +1,10 @@
-// Left navigation column: Play, Studio, Audio devices, and the
+// Left navigation column: Play, Studio, and the
 // entries stacked at the bottom. It is the Workspaces control (value + 'change'),
 // so Play/Studio keep their internal values ('tone', 'projects').
 // Switching to Studio or Play returns to where it was left (the open project,
 // the Play along track); clicking the current one again goes back to its list:
 // Studio fires 'home' (project list), Play fires 'library' (Play along's track
-// list). Audio devices fires 'devices'.
+// list). Any other data-nav entry fires an event of its name.
 // Collapsing keeps an icon rail (titles stay as tooltips). UI-only preference,
 // remembered in this browser; never touches audio, presets or projects.
 const KEY = 'nam-a2.host-nav';

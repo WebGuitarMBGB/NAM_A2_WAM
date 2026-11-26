@@ -1,3 +1,4 @@
+import {SETTINGS_ORDER} from '../SettingsView.js';
 import {actionsRow, button, createDialog} from './dialogs.js';
 
 // Topbar account control (#accountPanel): "Sign in" for guests, an avatar
@@ -37,7 +38,7 @@ export default class AccountPanel {
     this.panel.hidden = false;
     this.$('accountSignIn').onclick = () => this.openSignIn();
     this.$('accountChip').onclick = () => this.settings.open('account');
-    this.settings.addSection({id: 'account', label: 'Account', icon: 'user', order: 3, render: (container) => this.renderSection(container)});
+    this.settings.addSection({id: 'account', label: 'Account', icon: 'user', order: SETTINGS_ORDER.account, render: (container) => this.renderSection(container)});
     this.account.addEventListener('change', () => {
       this.render();
       if (this.account.signedIn) this.signInDialog?.close();

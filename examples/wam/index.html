@@ -47,7 +47,6 @@
           </div>
           <div class="play-source-notes" hidden><p class="host-help" id="inputChannelStatus">Enable live input to detect the available channels.</p><p class="host-help" id="discovery"></p></div>
         </section>
-        <button class="host-nav-item" type="button" data-nav="devices" title="Audio devices" aria-haspopup="dialog"><tl-icon name="headphones"></tl-icon><span>Audio devices</span></button>
         <button class="host-nav-item" id="tunerButton" type="button" title="Open tuner (T)" aria-haspopup="dialog" aria-keyshortcuts="T" disabled><tl-icon name="tuner"></tl-icon><span>Tuner</span><kbd class="host-kbd">T</kbd></button>
         <button class="host-nav-item" id="settingsButton" type="button" title="Settings" disabled><tl-icon name="settings"></tl-icon><span>Settings</span></button>
         <div class="host-account" id="accountPanel" hidden>
@@ -60,22 +59,6 @@
         <button class="host-nav-item host-nav-toggle" id="hostNavToggle" type="button" aria-controls="hostSidebar" aria-expanded="true" aria-label="Collapse navigation" title="Collapse navigation"><tl-icon name="chevron"></tl-icon><span>Collapse</span></button>
       </div>
     </aside>
-
-    <dialog class="tl-modal host-devices-dialog" id="audioDevicesDialog" aria-labelledby="devices-title">
-      <header class="tl-modal-header">
-        <div><p class="tl-eyebrow">Input &amp; output</p><h2 class="tl-modal-title" id="devices-title">Audio devices</h2></div>
-        <tl-icon-button icon="close" variant="ghost" aria-label="Close" data-close></tl-icon-button>
-      </header>
-      <section class="tl-modal-body host-devices" id="audioDevicesBody">
-        <label>Input <tl-select icon="guitar"><select id="inputDevice" title="Input device"></select></tl-select></label>
-        <label>Output <tl-select icon="headphones"><select id="outputDevice" title="Output device"><option value="">System default</option></select></tl-select></label>
-        <tl-button id="authorizeOutput" block icon="headphones">Choose output</tl-button>
-        <p class="host-help" id="outputSupport"></p>
-        <p class="host-help" data-workspace="projects">Arm a track to enable its input and meter. Use its monitoring button to hear your instrument.</p>
-        <tl-button id="recoverAudio" block variant="danger" icon="power" hidden>Recover audio</tl-button>
-        <div class="tl-modal-actions"><tl-button id="refreshDevices" variant="ghost" title="Look for connected audio devices again">Refresh devices</tl-button></div>
-      </section>
-    </dialog>
 
     <div class="host-workspace">
     <main class="rack-stage" data-workspace="tone" aria-label="Play">
@@ -294,8 +277,21 @@
 
   <!-- Settings > General (SettingsView moves it into the dialog while shown; main.js binds its controls once). -->
   <div id="settingsPanels" hidden>
-    <div class="settings-panel" id="settingsGeneral">
-      <h3>General</h3>
+    <!-- Settings > Audio (main.js appends the engine facts below the devices). -->
+    <div class="settings-panel host-devices" id="audioDevicesBody">
+      <h3>Audio</h3>
+      <h4 class="settings-subheading">Devices</h4>
+      <label>Input <tl-select icon="guitar"><select id="inputDevice" title="Input device"></select></tl-select></label>
+      <label>Output <tl-select icon="headphones"><select id="outputDevice" title="Output device"><option value="">System default</option></select></tl-select></label>
+      <tl-button id="authorizeOutput" block icon="headphones">Choose output</tl-button>
+      <p class="host-help" id="outputSupport"></p>
+      <p class="host-help" data-workspace="projects">Arm a track to enable its input and meter. Use its monitoring button to hear your instrument.</p>
+      <tl-button id="recoverAudio" block variant="danger" icon="power" hidden>Recover audio</tl-button>
+      <div class="host-devices-actions"><tl-button id="refreshDevices" variant="ghost" title="Look for connected audio devices again">Refresh devices</tl-button></div>
+      <h4 class="settings-subheading">Engine</h4>
+    </div>
+    <div class="settings-panel" id="settingsAdvanced">
+      <h3>Advanced</h3>
       <p class="host-help">Tools for testing the rack and the plugin catalogue.</p>
       <h4 class="settings-subheading">Session</h4>
       <p class="host-help">Keeps a snapshot of the whole rack in this tab, to compare with your changes. Presets are the lasting way to save a sound.</p>

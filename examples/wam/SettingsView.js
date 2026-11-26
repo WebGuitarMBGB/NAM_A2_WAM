@@ -1,21 +1,25 @@
 import {createModal, modalActions, modalButton} from './ui/modal.js';
 
-// Application settings (topbar gear), as in the TONELAB mockup: a modal with a
-// section nav on the left (Audio, General, Account). Owners register their
-// section: main.js adds Audio and General, account/AccountPanel.js Account.
+// Application settings (navigation gear), as in the TONELAB mockup: a modal
+// with a section nav on the left. Owners register their section (General,
+// Audio, Recording, Studio, Account, Advanced, see SETTINGS_ORDER).
 // section: {id, label, icon, order, render(container)} or, for markup whose ids
 // and handlers must survive (main.js binds them once), {…, element}: the
-// element moves into the dialog while shown, then back to its hidden home.
+// element moves into the dialog while shown, then back to its hidden home. A
+// section with both shows the element, then render() adds to it.
+// prefer() names a section to open instead of the last one (an alert).
+export const SETTINGS_ORDER = {general: 1, audio: 2, recording: 3, studio: 4, account: 5, advanced: 6};
 export class SettingsView {
-  constructor({button, home = document.getElementById('settingsPanels')}) {
+  constructor({button, home = document.getElementById('settingsPanels'), prefer = () => null}) {
     this.button = button;
     this.home = home;
+    this.prefer = prefer;
     this.sections = [];
     this.current = null;
     this.dialog = null;
     button.disabled = true;
     button.setAttribute('aria-haspopup', 'dialog');
-    button.onclick = () => this.open();
+    button.onclick = () => this.open(this.prefer() ?? this.current);
   }
 
   addSection(section) {
@@ -83,7 +87,7 @@ export class SettingsView {
     this.park();
     this.content.replaceChildren();
     if (section?.element) { section.element.hidden = false; this.content.append(section.element); }
-    else this.cleanup = section?.render(this.content);
+    this.cleanup = section?.render?.(this.content) ?? null;
   }
 
   // Persistent section elements go back to their hidden home.

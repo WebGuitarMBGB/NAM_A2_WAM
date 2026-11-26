@@ -1,7 +1,7 @@
 require "application_system_test_case"
 
 # The guitar source (live input or a dry file with its player) is a developer tool: it sits in
-# the navigation column, above Audio devices, only with FRETWORK_DEV_TOOLS=1 (web/.env) and only on Play.
+# the navigation column, above the Tuner, only with FRETWORK_DEV_TOOLS=1 (web/.env) and only on Play.
 class GuitarSourceTest < ApplicationSystemTestCase
   include RackAssets
 
@@ -15,11 +15,11 @@ class GuitarSourceTest < ApplicationSystemTestCase
     find("[data-nav=tone]").click if page.has_css?("[data-nav=tone]", wait: 0)
   end
 
-  test "with developer tools, the guitar source sits above Audio devices on Play only" do
+  test "with developer tools, the guitar source sits above the Tuner on Play only" do
     open_rack dev_tools: "1"
     assert_selector ".host-nav-bottom #playSource", visible: true
-    assert page.evaluate_script(<<~JS), "the source comes before Audio devices"
-      !!(document.querySelector('#playSource').compareDocumentPosition(document.querySelector('[data-nav=devices]')) & Node.DOCUMENT_POSITION_FOLLOWING)
+    assert page.evaluate_script(<<~JS), "the source comes before the Tuner"
+      !!(document.querySelector('#playSource').compareDocumentPosition(document.querySelector('#tunerButton')) & Node.DOCUMENT_POSITION_FOLLOWING)
     JS
     assert_operator all("#audioSource option", visible: :all).size, :>, 1, "dry files are listed after Live input"
     assert_no_selector "#playerPanel", visible: true # Live input: no file player

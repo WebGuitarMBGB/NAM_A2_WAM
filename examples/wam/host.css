@@ -144,7 +144,8 @@ body[data-host-nav="collapsed"] .host-nav-toggle tl-icon { transform: rotate(-90
 .settings-nav-item[aria-current="page"] { color: var(--tl-text); background: var(--tl-surface-5); border-color: var(--tl-border); }
 .settings-content { min-width: 0; padding: 20px; }
 .settings-content h3 { margin: 0; font-size: var(--tl-fs-lg); font-weight: 600; letter-spacing: var(--tl-tracking-title); }
-.settings-content > .host-help { font-size: var(--tl-fs-sm); }
+/* Every help text of a section, nested or not, at one size (beats .tl-modal .host-help). */
+.settings-content .host-help { font-size: var(--tl-fs-sm); }
 .settings-subheading { margin: var(--tl-space-6) 0 var(--tl-space-2); color: var(--tl-text-muted); font-size: var(--tl-fs-xs); font-weight: 600; letter-spacing: var(--tl-tracking-label); text-transform: uppercase; }
 .settings-panel { display: grid; gap: var(--tl-space-2); }
 .settings-panel .settings-subheading { margin-bottom: 0; }
@@ -486,8 +487,10 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
   }
 
 
-/* Audio devices popup (AudioDevicesDialog.js). */
-.host-devices-dialog .tl-modal-body > label { display: grid; gap: 7px; }
+/* Settings > Audio devices (#audioDevicesBody, driven by main.js). */
+.host-devices > label { display: grid; gap: 7px; }
+.host-devices > label, .host-devices > tl-button, .host-devices-actions { max-width: 360px; }
+.host-devices-actions { display: flex; justify-content: flex-start; }
 
 /* Tuner dialog (TunerView.js). */
 .host-tuner.tl-modal { width: min(340px, calc(100vw - 24px)); }

@@ -79,10 +79,11 @@ test('locking (recording) disables workspace entries but keeps Audio devices', (
   assert.equal(workspaces.current, 'projects');
 });
 
-test('the left column holds navigation entries, Audio devices and Tuner at the bottom, then the collapse toggle', async () => {
+test('the left column holds navigation entries, Tuner and Settings at the bottom, then the collapse toggle', async () => {
   const html = await readFile(new URL('../../examples/wam/index.html', import.meta.url), 'utf8');
   const sidebar = html.slice(html.indexOf('<aside class="host-sidebar"'), html.indexOf('<main class="rack-stage"'));
-  for (const nav of ['tone', 'projects', 'devices']) assert.match(sidebar, new RegExp(`data-nav="${nav}"`));
-  assert.match(sidebar, /class="host-nav host-nav-bottom">[\s\S]*?<button[^>]*data-nav="devices"[^>]*>[\s\S]*?<\/button>\s*<button[^>]*id="tunerButton"[\s\S]*id="settingsButton"[\s\S]*id="hostNavToggle"[^>]*aria-controls="hostSidebar"/);
+  for (const nav of ['tone', 'projects']) assert.match(sidebar, new RegExp(`data-nav="${nav}"`));
+  assert.doesNotMatch(sidebar, /data-nav="devices"|id="inputDevice"/, 'audio devices live in Settings > Audio');
+  assert.match(sidebar, /class="host-nav host-nav-bottom">[\s\S]*?<button[^>]*id="tunerButton"[^>]*>[\s\S]*?<\/button>\s*<button[^>]*id="settingsButton"[\s\S]*id="hostNavToggle"[^>]*aria-controls="hostSidebar"/);
   assert.doesNotMatch(html, /id="workspaceSwitch"|id="studioSidebarToggle"|data-nav="home"/);
 });

@@ -43,7 +43,9 @@ test('Appearance settings exposes labelled native choices and releases update li
     let section; const api = {preference: 'dark', set(value) {this.preference = value;}};
     registerAppearance({addSection(value) {section = value;}}, api);
     const container = el('section'), dispose = section.render(container);
-    const [label, select] = container.children[1].children;
+    assert.deepEqual(container.children.slice(0, 2).map(node => node.textContent), ['General', 'Appearance']);
+    assert.equal(section.id, 'general'); assert.equal(section.order, 1);
+    const [label, select] = container.children.find(node => node.className === 'appearance-field').children;
     assert.equal(label.htmlFor, select.id); assert.deepEqual(select.children.map(o => o.value), ['teal','dark','light','warm','system']);
     select.value = 'warm'; select.onchange(); assert.equal(api.preference, 'warm');
     assert.equal(listeners.size, 1); dispose(); assert.equal(listeners.size, 0);

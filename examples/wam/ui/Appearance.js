@@ -1,7 +1,9 @@
+import {SETTINGS_ORDER} from '../SettingsView.js';
 import {appendTrackControlPreference} from './TrackControlStyle.js';
 export function registerAppearance(settings, appearance = globalThis.NamAppearance, trackControls = null) {
-  settings.addSection({id: 'appearance', label: 'Appearance', icon: 'sliders', order: 3, render(container) {
-    const heading = document.createElement('h3'); heading.textContent = 'Appearance';
+  settings.addSection({id: 'general', label: 'General', icon: 'sliders', order: SETTINGS_ORDER.general, render(container) {
+    const heading = document.createElement('h3'); heading.textContent = 'General';
+    const subheading = document.createElement('h4'); subheading.className = 'settings-subheading'; subheading.textContent = 'Appearance';
     const label = document.createElement('label'); label.htmlFor = 'appearanceTheme'; label.textContent = 'Theme';
     const select = document.createElement('select'); select.id = 'appearanceTheme';
     for (const [value, text] of [['teal', 'Teal'], ['dark', 'Lime'], ['light', 'Studio Light'], ['warm', 'Warm Studio'], ['system', 'Follow system']]) {
@@ -14,7 +16,7 @@ export function registerAppearance(settings, appearance = globalThis.NamAppearan
     const note = document.createElement('p'); note.className = 'host-help';
     note.textContent = 'Applies to Play, Studio and host dialogs. Saved on this browser. Plugin interfaces may keep their own appearance.';
     const field = document.createElement('div'); field.className = 'appearance-field'; field.append(label, select);
-    container.append(heading, field, note);
+    container.append(heading, subheading, field, note);
     const release=trackControls?appendTrackControlPreference(container,trackControls):null;
     return () => {globalThis.removeEventListener('nam-appearance-change', sync);release?.();};
   }});
