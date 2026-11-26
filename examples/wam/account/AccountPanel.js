@@ -85,14 +85,18 @@ export default class AccountPanel {
     const error = element('p', 'host-help error');
     error.setAttribute('role', 'alert');
     const action = document.createElement('tl-button');
-    action.setAttribute('size', 'sm');
     if (user) {
+      // Full size and red so leaving the account is easy to find.
       action.textContent = 'Sign out';
+      action.setAttribute('variant', 'danger');
+      action.setAttribute('icon', 'signOut');
+      action.classList.add('account-sign-out');
       action.onclick = async () => {
         action.disabled = true; error.textContent = '';
         try { await this.signOut(); } catch (failure) { error.textContent = failure.message; action.disabled = false; }
       };
     } else {
+      action.setAttribute('size', 'sm');
       action.textContent = 'Sign in';
       action.setAttribute('variant', 'primary');
       action.setAttribute('icon', 'user');
