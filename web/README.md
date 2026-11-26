@@ -326,7 +326,10 @@ production variables above.
 S3-compatible storage continuously. The `litestream` gem ships the binary
 and a Puma plugin (`config/puma.rb`), enabled only when
 `LITESTREAM_REPLICA_BUCKET` is set; `config/litestream.yml` replicates the
-application and queue databases (the cache is disposable).
+application and queue databases (the cache is disposable). WAL changes ship
+every second; each replica takes a daily snapshot and keeps 7 days
+(`retention: 168h`), so a restore can target any point of the last week
+(`-timestamp`).
 
 ```sh
 bin/rails litestream:databases         # replication status

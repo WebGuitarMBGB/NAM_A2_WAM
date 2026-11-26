@@ -2,6 +2,8 @@
 # "Backups with Litestream"). Values come from LITESTREAM_* environment
 # variables; replication runs inside Puma when LITESTREAM_REPLICA_BUCKET is set.
 # The Solid Cache database is disposable and is not replicated.
+# WAL changes ship every second (Litestream default); a daily snapshot and a
+# 7-day retention allow a point-in-time restore over the last week.
 dbs:
   - path: storage/production.sqlite3
     replicas:
@@ -12,6 +14,8 @@ dbs:
         region: $LITESTREAM_REPLICA_REGION
         access-key-id: $LITESTREAM_ACCESS_KEY_ID
         secret-access-key: $LITESTREAM_SECRET_ACCESS_KEY
+        snapshot-interval: 24h
+        retention: 168h
   - path: storage/production_queue.sqlite3
     replicas:
       - type: s3
@@ -21,3 +25,5 @@ dbs:
         region: $LITESTREAM_REPLICA_REGION
         access-key-id: $LITESTREAM_ACCESS_KEY_ID
         secret-access-key: $LITESTREAM_SECRET_ACCESS_KEY
+        snapshot-interval: 24h
+        retention: 168h
