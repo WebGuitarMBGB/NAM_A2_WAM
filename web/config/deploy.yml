@@ -1,32 +1,23 @@
-<%
-  # Kamal 2 loads no .env file. Read the deploy settings and secrets
-  # (.kamal/secrets interpolates them) from web/.env.production; variables
-  # already exported in the shell win. KAMAL_ENV_FILE overrides the path.
-  require "dotenv"
-  require "json"
-  Dotenv.load(ENV.fetch("KAMAL_ENV_FILE", ".env.production"))
-
-  # GitHub Actions passes an undefined variable as an empty string: treat a
-  # blank value as unset, so defaults apply and required settings fail loudly.
-  setting = ->(name, default = nil) { value = ENV[name].to_s.strip; value.empty? ? default : value }
-  required = ->(name) { setting.(name) or raise KeyError, "#{name} is not set (web/.env.production or the environment)" }
-  app_host_aliases = setting.("APP_HOST_ALIASES", "").split(",").map(&:strip).reject(&:empty?)
-%>
+# Production deploy of https://fretwork.eu (Netcup VPS). Settings that are not
+# secret live here in clear; the secrets come from the encrypted Rails
+# credentials through .kamal/secrets, so a laptop and GitHub Actions deploy
+# from the same committed configuration with only config/master.key.
 service: web
 image: web
 
 servers:
   web:
-    - <%= required.("FRETWORK_SERVER").to_json %>
+    - 92.60.37.247
 
 ssh:
-  user: <%= setting.("FRETWORK_SSH_USER", "root").to_json %>
-  port: <%= Integer(setting.("FRETWORK_SSH_PORT", "22")) %>
+  user: root
 
 proxy:
   ssl: true
   # Aliases share the certificate; Rails redirects them to APP_HOST.
-  hosts: <%= [required.("APP_HOST"), *app_host_aliases].to_json %>
+  hosts:
+    - fretwork.eu
+    - www.fretwork.eu
   app_port: 80
   healthcheck:
     path: /up
@@ -40,36 +31,28 @@ env:
     - RAILS_MASTER_KEY
     - SMTP_USERNAME
     - SMTP_PASSWORD
-<% if setting.("LITESTREAM_REPLICA_BUCKET") %>
     - LITESTREAM_ACCESS_KEY_ID
     - LITESTREAM_SECRET_ACCESS_KEY
-<% end %>
-<% if setting.("R2_BUCKET") %>
     - R2_ACCESS_KEY_ID
     - R2_SECRET_ACCESS_KEY
-<% end %>
   clear:
-    APP_HOST: <%= required.("APP_HOST").to_json %>
-<% if app_host_aliases.any? %>
-    APP_HOST_ALIASES: <%= app_host_aliases.join(",").to_json %>
-<% end %>
-    MAIL_FROM: <%= required.("MAIL_FROM").to_json %>
-    SMTP_ADDRESS: <%= required.("SMTP_ADDRESS").to_json %>
-    SMTP_PORT: <%= Integer(setting.("SMTP_PORT", "587")) %>
-    SMTP_AUTHENTICATION: <%= setting.("SMTP_AUTHENTICATION", "plain").to_json %>
+    APP_HOST: fretwork.eu
+    APP_HOST_ALIASES: www.fretwork.eu
+    MAIL_FROM: "Fretwork <no-reply@fretwork.eu>"
+    # Brevo relay; STARTTLS on 2525 verified from this VPS.
+    SMTP_ADDRESS: smtp-relay.brevo.com
+    SMTP_PORT: 2525
+    SMTP_AUTHENTICATION: plain
     SOLID_QUEUE_IN_PUMA: true
-    # "false" hides the YouTube import (YouTube blocks datacenter IPs).
-    YOUTUBE_IMPORT_ENABLED: <%= setting.("YOUTUBE_IMPORT_ENABLED", "true").to_json %>
-<% if setting.("LITESTREAM_REPLICA_BUCKET") %>
-    LITESTREAM_REPLICA_BUCKET: <%= required.("LITESTREAM_REPLICA_BUCKET").to_json %>
-    LITESTREAM_REPLICA_ENDPOINT: <%= setting.("LITESTREAM_REPLICA_ENDPOINT", "").to_json %>
-    LITESTREAM_REPLICA_REGION: <%= setting.("LITESTREAM_REPLICA_REGION", "").to_json %>
-<% end %>
-<% if setting.("R2_BUCKET") %>
-    # Active Storage on Cloudflare R2 (config/storage.yml).
-    R2_BUCKET: <%= required.("R2_BUCKET").to_json %>
-    R2_ENDPOINT: <%= required.("R2_ENDPOINT").to_json %>
-<% end %>
+    # YouTube blocks the VPS IP (README, "Studio audio imports").
+    YOUTUBE_IMPORT_ENABLED: "false"
+    # Cloudflare R2, EU jurisdiction (.eu. endpoint): audio through Active
+    # Storage, and the SQLite replicas of Litestream.
+    R2_BUCKET: fretwork-storage-eu
+    R2_ENDPOINT: https://18006005442aab464f405b304b276d37.eu.r2.cloudflarestorage.com
+    LITESTREAM_REPLICA_BUCKET: fretwork-backups-eu
+    LITESTREAM_REPLICA_ENDPOINT: https://18006005442aab464f405b304b276d37.eu.r2.cloudflarestorage.com
+    LITESTREAM_REPLICA_REGION: auto
 
 aliases:
   console: app exec --interactive --reuse "bin/rails console"
@@ -81,7 +64,7 @@ volumes:
   - "web_storage:/rails/storage"
 
 builder:
-  arch: <%= setting.("FRETWORK_ARCH", "amd64").to_json %>
+  arch: amd64
   context: .
 <% if ENV["GITHUB_ACTIONS"] == "true" %>
   # GitHub Actions keeps Docker layers between deploys (.github/workflows/deploy.yml).

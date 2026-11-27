@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Configures GitHub Actions deploys (.github/workflows/deploy.yml) from
-# web/.env.production: creates the production environment (www branch only),
-# then stores its variables and secrets. Values go to gh on stdin and are never
-# printed. Needs admin rights on the repository and `gh auth login`.
+# Configures GitHub Actions deploys (.github/workflows/deploy.yml): creates the
+# production environment (www branch only) and stores its three secrets. The
+# deploy settings are committed (config/deploy.yml, Rails credentials), so this
+# runs once, or when the master key or the deploy key changes. Values go to gh
+# on stdin and are never printed. Needs admin rights and `gh auth login`.
 #
 #   web/bin/github-deploy-setup ~/.ssh/fretwork_deploy            # apply
 #   web/bin/github-deploy-setup ~/.ssh/fretwork_deploy --dry-run  # list only
@@ -11,46 +12,31 @@ set -euo pipefail
 key="${1:?usage: bin/github-deploy-setup <deploy private key> [--dry-run]}"
 dry_run="${2:-}"
 web_root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
-env_file="$web_root/.env.production"
-repo="${GITHUB_REPOSITORY:-micbuffa/NAM_A2_WAM}"
+repo="${GITHUB_REPOSITORY:-WebGuitarMBGB/NAM_A2_WAM}"
 environment=production
 
-VARIABLES=(FRETWORK_SERVER APP_HOST APP_HOST_ALIASES MAIL_FROM SMTP_ADDRESS SMTP_PORT
-  R2_BUCKET R2_ENDPOINT LITESTREAM_REPLICA_BUCKET LITESTREAM_REPLICA_ENDPOINT
-  LITESTREAM_REPLICA_REGION YOUTUBE_IMPORT_ENABLED)
-SECRETS=(SMTP_USERNAME SMTP_PASSWORD R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
-  LITESTREAM_ACCESS_KEY_ID LITESTREAM_SECRET_ACCESS_KEY)
+SECRETS=(RAILS_MASTER_KEY SSH_PRIVATE_KEY SSH_KNOWN_HOSTS)
 
-[[ -f "$env_file" ]] || { echo "Missing $env_file" >&2; exit 1; }
 [[ -f "$key" ]] || { echo "Missing deploy key $key" >&2; exit 1; }
 [[ -f "$web_root/config/master.key" ]] || { echo "Missing config/master.key" >&2; exit 1; }
 
-# Same parser as Kamal (dotenv), so quotes and comments behave identically.
-value() { (cd "$web_root" && bundle exec ruby -rdotenv -e 'print Dotenv.parse(ARGV[0]).fetch(ARGV[1], "")' "$env_file" "$1"); }
-
-server="$(value FRETWORK_SERVER)"
+server="$(sed -n '/^servers:/,/^[a-z]/s/^ *- *//p' "$web_root/config/deploy.yml" | head -1)"
+[[ -n "$server" ]] || { echo "No server in config/deploy.yml" >&2; exit 1; }
 # Reuse the host key this machine already trusts rather than a fresh scan.
 known_hosts="$(ssh-keygen -F "$server" 2>/dev/null | grep -v '^#' || true)"
 [[ -n "$known_hosts" ]] || { echo "No known_hosts entry for $server: ssh to it once first" >&2; exit 1; }
 
-missing=()
-for name in "${VARIABLES[@]}" "${SECRETS[@]}"; do [[ -n "$(value "$name")" ]] || missing+=("$name"); done
-if (( ${#missing[@]} )); then echo "Empty in .env.production (left unset): ${missing[*]}"; fi
-
-run() { if [[ "$dry_run" == "--dry-run" ]]; then echo "would $*"; else "$@"; fi; }
-secret() { echo "secret   $1"; [[ "$dry_run" == "--dry-run" ]] || gh secret set "$1" --repo "$repo" --env "$environment" >/dev/null; }
-variable() { echo "variable $1"; [[ "$dry_run" == "--dry-run" ]] || gh variable set "$1" --repo "$repo" --env "$environment" >/dev/null; }
+secret() { echo "secret $1"; [[ "$dry_run" == "--dry-run" ]] || gh secret set "$1" --repo "$repo" --env "$environment" >/dev/null; }
 
 echo "Environment $environment on $repo, deployments from www only"
-run gh api --silent -X PUT "repos/$repo/environments/$environment" --input - <<'JSON'
+if [[ "$dry_run" != "--dry-run" ]]; then
+  gh api --silent -X PUT "repos/$repo/environments/$environment" --input - <<'JSON'
 {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 JSON
-if [[ "$dry_run" != "--dry-run" ]] && ! gh api "repos/$repo/environments/$environment/deployment-branch-policies" --jq '.branch_policies[].name' | grep -qx www; then
-  gh api --silent -X POST "repos/$repo/environments/$environment/deployment-branch-policies" -f name=www -f type=branch
+  gh api "repos/$repo/environments/$environment/deployment-branch-policies" --jq '.branch_policies[].name' | grep -qx www ||
+    gh api --silent -X POST "repos/$repo/environments/$environment/deployment-branch-policies" -f name=www -f type=branch
 fi
 
-for name in "${VARIABLES[@]}"; do v="$(value "$name")"; [[ -z "$v" ]] || printf '%s' "$v" | variable "$name"; done
-for name in "${SECRETS[@]}"; do v="$(value "$name")"; [[ -z "$v" ]] || printf '%s' "$v" | secret "$name"; done
 secret RAILS_MASTER_KEY < "$web_root/config/master.key"
 secret SSH_PRIVATE_KEY < "$key"
 printf '%s\n' "$known_hosts" | secret SSH_KNOWN_HOSTS

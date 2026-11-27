@@ -234,17 +234,14 @@ volume** (`/rails/storage` in the container); a single server runs web and jobs.
    `fretwork.eu` to `92.60.37.247`, replacing the parking record for `@`.
    Publish an `AAAA` record if IPv6 is reachable on ports 80 and 443.
    Add a `CNAME` record for `www` pointing to `fretwork.eu.` and list it in
-   `APP_HOST_ALIASES`. Rails redirects aliases to `APP_HOST` with a 301.
+   `proxy.hosts` and `APP_HOST_ALIASES` (`config/deploy.yml`). Rails redirects aliases to `APP_HOST` with a 301.
    Deploy only once the alias resolves: the proxy requests one certificate
    for all hosts.
    Kamal Proxy obtains and renews the Let's Encrypt certificate for the domain.
-3. Start Docker with Buildx on the deploy machine. Put the production Rails
-   key matching `config/credentials.yml.enc` in `web/config/master.key` and
-   load `SMTP_USERNAME` and `SMTP_PASSWORD` from your secret store or a local
-   `web/.env.production` file. Git ignores this file. `config/deploy.yml`
-   loads it (Kamal 2 reads no `.env` on its own), so run Kamal from `web/`.
-   Variables exported in the shell take precedence; `KAMAL_ENV_FILE` points
-   to another file.
+3. Start Docker with Buildx on the deploy machine and put the Rails key
+   matching `config/credentials.yml.enc` in `web/config/master.key` (keep a
+   copy in a password manager: it is the only secret not in git). Run Kamal
+   from `web/`.
 
 [Namecheap DNS](https://www.namecheap.com/support/knowledgebase/article.aspx/319/2237/how-can-i-set-up-an-a-address-record-for-my-domain/) ·
 [Netcup firewall](https://www.netcup.com/en/helpcenter/documentation/server/firewall) ·
@@ -262,40 +259,36 @@ bin/kamal setup    # first deployment
 bin/kamal deploy   # subsequent deployments
 ```
 
-Example contents of `web/.env.production` (shell syntax):
+Everything Kamal needs is committed. `config/deploy.yml` holds the settings
+that are not secret in clear (server, hosts, mail relay, buckets, endpoints,
+`YOUTUBE_IMPORT_ENABLED=false`, since YouTube blocks the VPS IP; see "Studio
+audio imports"). `.kamal/secrets` reads the secrets from the encrypted Rails
+credentials, edited with `bin/rails credentials:edit`:
 
-```sh
-FRETWORK_SERVER=92.60.37.247
-APP_HOST=fretwork.eu
-APP_HOST_ALIASES=www.fretwork.eu  # comma-separated, redirected to APP_HOST
-MAIL_FROM='Fretwork <no-reply@fretwork.eu>'
-SMTP_ADDRESS=smtp-relay.brevo.com
-SMTP_PORT=2525  # Brevo STARTTLS verified from this VPS
-SMTP_USERNAME='your Brevo SMTP login'
-SMTP_PASSWORD='your Brevo SMTP key'
-YOUTUBE_IMPORT_ENABLED=false  # YouTube blocks the VPS IP, see "Studio audio imports"
+```yaml
+smtp:
+  username: your Brevo SMTP login
+  password: your Brevo SMTP key
 # Cloudflare R2, EU jurisdiction buckets (.eu. endpoint); one Account API
 # token per bucket with Object Read & Write
-R2_BUCKET=fretwork-storage-eu
-R2_ENDPOINT=https://<account_id>.eu.r2.cloudflarestorage.com
-R2_ACCESS_KEY_ID='…'
-R2_SECRET_ACCESS_KEY='…'
-LITESTREAM_REPLICA_BUCKET=fretwork-backups-eu
-LITESTREAM_REPLICA_ENDPOINT=https://<account_id>.eu.r2.cloudflarestorage.com
-LITESTREAM_REPLICA_REGION=auto
-LITESTREAM_ACCESS_KEY_ID='…'
-LITESTREAM_SECRET_ACCESS_KEY='…'
-# VPS overrides: FRETWORK_SSH_USER (root), FRETWORK_SSH_PORT (22),
-# FRETWORK_ARCH (amd64, or arm64 for an ARM VPS).
+r2:
+  access_key_id: …
+  secret_access_key: …
+litestream:
+  access_key_id: …
+  secret_access_key: …
 ```
+
+To change a setting or a secret, edit `config/deploy.yml` or the credentials,
+commit, then deploy: a laptop and GitHub Actions read the same files.
 
 Run `cmake --build build-wasm` before deploying DSP changes. The hook assembles
 the rack from the working checkout, including generated assets. Deploy from a
 clean checkout of the intended release. Kamal forwards the local image registry
 on port 5555 over SSH during the pull. The server must allow SSH port forwarding.
 
-Set `LITESTREAM_REPLICA_BUCKET` and its credentials to enable SQLite
-replication.
+Removing `LITESTREAM_REPLICA_BUCKET` from `config/deploy.yml` turns SQLite
+replication off.
 
 ### Audio on Cloudflare R2
 
@@ -324,7 +317,9 @@ callback with TONE3000.
 Actions tab. It fetches the pinned `third_party` sources
 (`tools/fetch-third-party.sh`), builds the WASM with Emscripten 6.0.9, runs
 `npm test` and `bin/rails test`, then runs `bin/kamal deploy` with the
-settings of the GitHub `production` environment, which accepts only `www`.
+committed configuration. The GitHub `production` environment, which accepts
+only `www`, holds three secrets: `RAILS_MASTER_KEY`, the deploy SSH key and
+the VPS host key.
 Runs are queued, never cancelled mid-deploy.
 
 One-time setup, with admin rights on the repository:
@@ -336,17 +331,16 @@ web/bin/github-deploy-setup ~/.ssh/fretwork_deploy --dry-run   # names only
 web/bin/github-deploy-setup ~/.ssh/fretwork_deploy
 ```
 
-The script copies `web/.env.production` into environment variables and
-secrets, plus `config/master.key`, the deploy key and this machine's
+The script stores `config/master.key`, the deploy key and this machine's
 `known_hosts` entry for the VPS (a changed host key stops the deploy). Rerun it
-after changing `.env.production`. The VPS firewall must accept SSH from GitHub
+only when one of them changes. The VPS firewall must accept SSH from GitHub
 runners. Then deploy:
 
 ```sh
 git push origin main:www
 ```
 
-`bin/kamal deploy` from a laptop keeps working with `.env.production`.
+`bin/kamal deploy` from a laptop uses the same configuration.
 
 For plain Docker, run `web/bin/rack-sync` and `docker build -t nam-rack web`
 from the root. Run with `-v nam_storage:/rails/storage -p 80:80` and the
@@ -382,7 +376,11 @@ Test a restore regularly; a replica you never restored is not a backup. From
 `-timestamp 2026-11-26T14:00:00Z` for a point in time):
 
 ```sh
-set -a; . ./.env.production; set +a
+for name in LITESTREAM_REPLICA_BUCKET LITESTREAM_REPLICA_ENDPOINT LITESTREAM_REPLICA_REGION; do
+  export "$name=$(sed -n "s/^ *$name: *//p" config/deploy.yml)"
+done
+export LITESTREAM_ACCESS_KEY_ID=$(bin/rails credentials:fetch litestream.access_key_id)
+export LITESTREAM_SECRET_ACCESS_KEY=$(bin/rails credentials:fetch litestream.secret_access_key)
 out=$(mktemp -d)
 bundle exec litestream restore -config config/litestream.yml -o "$out/production.sqlite3" storage/production.sqlite3
 sqlite3 "$out/production.sqlite3" "PRAGMA integrity_check; SELECT count(*) FROM users;"

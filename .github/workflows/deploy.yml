@@ -108,28 +108,8 @@ jobs:
         env:
           RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
 
-      # config/deploy.yml reads these instead of web/.env.production;
-      # .kamal/secrets passes the secret ones to the container.
+      # config/deploy.yml holds the settings in clear and .kamal/secrets reads
+      # the secrets from the Rails credentials, decrypted with the key above.
       - name: Deploy with Kamal
         working-directory: web
         run: bin/kamal deploy
-        env:
-          FRETWORK_SERVER: ${{ vars.FRETWORK_SERVER }}
-          APP_HOST: ${{ vars.APP_HOST }}
-          APP_HOST_ALIASES: ${{ vars.APP_HOST_ALIASES }}
-          MAIL_FROM: ${{ vars.MAIL_FROM }}
-          SMTP_ADDRESS: ${{ vars.SMTP_ADDRESS }}
-          SMTP_PORT: ${{ vars.SMTP_PORT }}
-          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          R2_BUCKET: ${{ vars.R2_BUCKET }}
-          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          LITESTREAM_REPLICA_BUCKET: ${{ vars.LITESTREAM_REPLICA_BUCKET }}
-          LITESTREAM_REPLICA_ENDPOINT: ${{ vars.LITESTREAM_REPLICA_ENDPOINT }}
-          LITESTREAM_REPLICA_REGION: ${{ vars.LITESTREAM_REPLICA_REGION || 'auto' }}
-          LITESTREAM_ACCESS_KEY_ID: ${{ secrets.LITESTREAM_ACCESS_KEY_ID }}
-          LITESTREAM_SECRET_ACCESS_KEY: ${{ secrets.LITESTREAM_SECRET_ACCESS_KEY }}
-          # Off unless the variable says otherwise: YouTube blocks the VPS IP.
-          YOUTUBE_IMPORT_ENABLED: ${{ vars.YOUTUBE_IMPORT_ENABLED || 'false' }}
