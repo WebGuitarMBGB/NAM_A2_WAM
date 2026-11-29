@@ -50,7 +50,7 @@ test('Tone import into the chosen existing project appends without duplicating t
 
 test('YouTube destination is sent explicitly to Rails, rather than inferred later from the open project',async()=>{
  let body;const api=new AccountApi({document:{querySelector:()=>({getAttribute:()=> 'token'})},fetchImpl:async(_,options)=>{
- body=JSON.parse(options.body);return{ok:true,status:202,json:async()=>({state:'queued'})};}});
+ body=JSON.parse(options.body);return{ok:true,status:202,json:async()=>({state:'waiting'})};}});
  await api.startAudioImport('https://youtu.be/9rPbKNMjuzI',{projectId:7});
  assert.deepEqual(body,{url:'https://youtu.be/9rPbKNMjuzI',projectId:7});
 });
@@ -96,6 +96,7 @@ test('YouTube import resumes only a running job and opens the finished project b
  }
  const all=(node)=>[node,...(node.children??[]).flatMap(all)];
  const previous=globalThis.document;const body=new Element('body');globalThis.document={body,createElement:tag=>new Element(tag)};
+ const previousLocation=globalThis.location;globalThis.location={origin:'https://fretwork.test'};
  const tick=()=>new Promise(r=>setImmediate(r));
  const setup=({jobs,confirm=true})=>{
   const calls=[];
@@ -119,7 +120,7 @@ test('YouTube import resumes only a running job and opens the finished project b
   dialogOf().close();
 
   // A running import hides the form, then opens its project once when ready.
-  const running={id:2,state:'downloading',progress:40,projectId:null};
+  const running={id:2,state:'converting',progress:40,projectId:null};
   const w=setup({jobs:[running]});let poll;
   w.api.getAudioImport=async()=>poll;
   await w.youtubeImportDialog();
@@ -140,7 +141,7 @@ test('YouTube import resumes only a running job and opens the finished project b
 
   // From Play: no project to choose, the import targets Play and its backing track loads there.
   const play=setup({jobs:[]});let started,polled;
-  play.api.startAudioImport=async(url,destination)=>{started=[url,destination];return {id:4,state:'queued'};};
+  play.api.startAudioImport=async(url,destination)=>{started=[url,destination];return {id:4,state:'waiting',url:'https://www.youtube.com/watch?v=9rPbKNMjuzI',uploadToken:'abc123'};};
   play.api.getAudioImport=async()=>polled;
   const imported=[];
   await play.youtubeImportDialog({onImported:async job=>imported.push(job.backingTrackId)});
@@ -148,11 +149,18 @@ test('YouTube import resumes only a running job and opens the finished project b
   const form=all(dialogOf()).find(node=>node.tag==='form'),url=all(dialogOf()).find(node=>node.tag==='input');
   url.value=' https://youtu.be/9rPbKNMjuzI ';await form.onsubmit({preventDefault(){}});
   assert.deepEqual(started,['https://youtu.be/9rPbKNMjuzI',{target:'play'}]);
+  // Waiting for the Mac script: the form gives way to the command to paste in Terminal.
+  const command=all(dialogOf()).find(node=>node.className==='youtube-import-command');
+  assert.equal(command.hidden,false);
+  assert.equal(all(command).find(node=>node.tag==='code').textContent,
+   "curl -fsSL https://fretwork.test/youtube-import.sh | sh -s -- 'https://www.youtube.com/watch?v=9rPbKNMjuzI' 'https://fretwork.test/api/audio_imports/4/upload' 'abc123'");
+  assert.equal(all(dialogOf()).find(node=>node.tag==='form').hidden,true);
+  assert.equal(all(dialogOf()).find(node=>node.tag==='progress').hidden,true,'no progress bar while waiting for the script');
   polled={id:4,state:'ready',projectId:null,backingTrackId:'upload-5',message:'Audio ready in Play'};
   await new Promise(r=>setTimeout(r,1100));await tick();await tick();
   assert.deepEqual(imported,['upload-5']);assert.deepEqual(play.calls,[]);
   assert.equal(dialogOf().closed,true);
- }finally{globalThis.document=previous;}
+ }finally{globalThis.document=previous;globalThis.location=previousLocation;}
 });
 
 test('Studio Import audio goes straight to the file import when the server turns YouTube off',async()=>{

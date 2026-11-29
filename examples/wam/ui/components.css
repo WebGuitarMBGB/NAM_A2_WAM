@@ -42,6 +42,10 @@
 .tl-modal label:has(> tl-select) { display: grid; gap: 6px; }
 .tl-modal progress { display: block; width: 100%; height: 7px; accent-color: var(--tl-accent); }
 .tl-modal progress[hidden] { display: none; }
+/* YouTube import: the command to paste in the Mac Terminal, selectable in one click. */
+.tl-modal .youtube-import-command[hidden] { display: none; }
+.tl-modal .youtube-import-command code { display: block; padding: var(--tl-space-2); border: 1px solid var(--tl-border); border-radius: var(--tl-radius-sm);
+  background: var(--tl-surface-sunken); font: var(--tl-fs-xs)/1.5 var(--tl-font-mono); overflow-wrap: anywhere; user-select: all; }
 /* Help under a field is a caption: smaller and quieter than the field's label. */
 .tl-modal .host-help { font-size: var(--tl-fs-xs); color: var(--tl-text-muted); }
 .tl-modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--tl-space-2); margin-top: var(--tl-space-2); }

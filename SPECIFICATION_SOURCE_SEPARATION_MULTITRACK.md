@@ -694,16 +694,16 @@ La liste des projets charge seulement leurs métadonnées. Les fichiers du proje
 
 Revoir les limites et quotas : `main` limite actuellement chaque piste à 100 Mio ; un WAV stéréo Float32 de cinq minutes à 44,1 kHz dépasse cette limite. Choisir et valider le format de conservation, les plafonds par fichier/projet/utilisateur et le stockage disque persistant du conteneur. Une sauvegarde de métadonnées seule ne vaut pas sauvegarde audio.
 
-**YouTube** reste une des sources de l’action Importer audio :
+**YouTube** reste une des sources de l’action Importer audio, réservée aux comptes autorisés (`users.youtube_import`, accordé à la main en attendant l’admin). Depuis le 29 novembre 2026, le serveur ne télécharge plus rien : YouTube demande une connexion aux IP de datacenter, et yt-dlp échouait sur toutes les vidéos depuis le VPS.
 
-1. Rails reçoit une URL validée d’une seule vidéo et crée une tâche liée à l’utilisateur/projet.
-2. Un job Solid Queue récupère l’audio avec yt-dlp ; la requête HTTP de création ne reste pas bloquée pendant le téléchargement.
-3. Le navigateur reçoit progression, succès/erreur et possibilité d’annuler ; l’audio prêt rejoint le même flux d’import que le fichier local.
-4. L’annulation ferme le processus et nettoie ses temporaires ; un résultat tardif ne remplace pas un autre morceau.
+1. Rails reçoit une URL validée d’une seule vidéo et crée une tâche liée à l’utilisateur et à sa destination, à l’état `waiting`, avec un jeton d’upload à usage unique.
+2. Le dialogue affiche la commande à coller dans le Terminal du Mac. Le script `web/public/youtube-import.sh` récupère l’audio avec yt-dlp sur la machine de l’utilisateur, puis l’envoie avec le jeton. Il signale ses erreurs à la tâche.
+3. Rails vérifie le fichier (ffprobe, durée, taille, quotas) et publie l’audio dans le même flux qu’un fichier local. Le navigateur suit l’état, le succès ou l’erreur, et peut annuler.
+4. Le jeton ne sert qu’une fois et expire après 20 minutes ; un upload sur une tâche annulée ou terminée est refusé, et un résultat tardif ne remplace pas un autre morceau.
 
-Le conteneur de production doit inclure les dépendances épinglées nécessaires (Python, yt-dlp et runtime JavaScript si requis). Rails porte l’API : un serveur HTTP Node séparé n’est pas une obligation. Le service Node local actuel reste un prototype de contrat et n’est pas exposé tel quel sur Internet. Reprendre ses validations/limites utiles, avec authentification, propriété des tâches, quotas et expiration côté Rails.
+L’identifiant et l’URL de la vidéo viennent de la tâche Rails, jamais du script. La commande affichée ne contient que des valeurs produites par Rails (URL canonique, identifiant numérique, jeton alphanumérique). Le conteneur de production n’embarque plus yt-dlp, Python ni Node ; seul FFmpeg reste, pour ffprobe.
 
-L’interface affiche l’indisponibilité du service sans empêcher l’import de fichiers. Ne pas importer de cookies/comptes YouTube ni étendre implicitement le prototype aux playlists ou directs. Conserver la provenance de l’audio ; les détails et limites de la source YouTube figurent dans [YOUTUBE_IMPORT.md](https://github.com/micbuffa/NAM_A2_WAM/blob/multitracks/YOUTUBE_IMPORT.md).
+L’interface n’offre YouTube qu’aux comptes autorisés, sans empêcher l’import de fichiers. Ne pas importer de cookies/comptes YouTube ni étendre l’import aux playlists ou directs. Conserver la provenance de l’audio. Détails d’exploitation : `web/README.md`, « Studio audio imports ».
 
 ### 12.7 Projet partagé : collaboration asynchrone
 
@@ -849,6 +849,8 @@ Depuis le lecteur Play along **déplié**, **Separate instruments** importe le b
 Le serveur accepte un seul identifiant vidéo HTTPS YouTube, pas de live, ≤30min, MP3≤100MiB. Un job actif/compte et trois globalement sur SQLite ; tâches sans évolution depuis20min marquées interrompues. Contrôle quota compte, publication projet+original en transaction, nettoyage temporaire, timeout et annulation du groupe de processus. Pas de cookies/config/plugins utilisateur, de commande shell interpolée, d'URL arbitraire ou de contournement CAPTCHA. Dépendances Docker : FFmpeg, Python venv, yt-dlp[default]2026.10.21, Node24 ; SolidQueue intégré à Puma en production, stockage/queue persistants. Le mode dev async ne reprend pas un processus interrompu par redémarrage. La dist statique ne fournit pas ce service. Voir web/README.md.
 
 Validation réelle Chrome/Rails : import YouTube `9rPbKNMjuzI`, durée annoncée136s, MP3enregistré3268845octets, décodé136,176s ; tâche1 prête et projet9/original26, source conservée. Reconnexion au job après reload, ouverture explicite ; séparation WebGPU des5premières secondes, quatre pistes lisibles puis sauvegardées. Second import annulé avant publication, sans nouveau projet. Tone→Studio sur mix de teststudio-17 : nouveau projet10/original27, blob réutilisé. Aucun aperçu non sauvegardé des onglets utilisateur rechargé. Pas de nouvelle mesure de qualité perceptuelle à partir de la vidéo parlée.
+
+**Mise à jour du 29 novembre 2026.** Le téléchargement côté serveur décrit ci-dessus (job, yt-dlp et Node dans le conteneur, états metadata / downloading, limite de trois tâches globales) est remplacé par le script local de la section 12.6. États actifs : `waiting` puis `converting`. Validation réelle sur Mac : vidéo `dgaM43KCqT4` (7 min 05), m4a de 6,6 Mo publié comme backing track Play, avec puis sans Deno, Node et FFmpeg dans le `PATH`.
 
 ### 12.15 WebNN avancé : intégration et garde [CURRENT]
 

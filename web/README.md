@@ -200,7 +200,6 @@ https://<APP_HOST>/rack/index.html
 | `LITESTREAM_REPLICA_ENDPOINT`, `LITESTREAM_REPLICA_REGION` | For non-AWS S3-compatible storage. |
 | `R2_BUCKET`, `R2_ENDPOINT` | Stores new Active Storage audio on Cloudflare R2 (see below); unset keeps the local disk. |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 token scoped to that bucket. |
-| `YOUTUBE_IMPORT_ENABLED` | `false` hides the YouTube import in Play and Studio and refuses new imports (default `true`). |
 
 SMTP values for the two tested relays:
 
@@ -260,9 +259,8 @@ bin/kamal deploy   # subsequent deployments
 ```
 
 Everything Kamal needs is committed. `config/deploy.yml` holds the settings
-that are not secret in clear (server, hosts, mail relay, buckets, endpoints,
-`YOUTUBE_IMPORT_ENABLED=false`, since YouTube blocks the VPS IP; see "Studio
-audio imports"). `.kamal/secrets` reads the secrets from the encrypted Rails
+that are not secret in clear (server, hosts, mail relay, buckets, endpoints).
+`.kamal/secrets` reads the secrets from the encrypted Rails
 credentials, edited with `bin/rails credentials:edit`:
 
 ```yaml
@@ -399,50 +397,51 @@ mix reuses its existing blob; bundled audio is resolved from the server manifest
 never from an arbitrary browser URL. Local files are uploaded once. This action
 opens Studio; model selection and calculation remain explicit.
 
-YouTube asks datacenter IPs to sign in ("confirm you're not a bot"), so
-yt-dlp fails on every video from the Netcup VPS. Production sets
-`YOUTUBE_IMPORT_ENABLED=false`: the rack page says so in
-`<meta name="fretwork-youtube-import">`, Play's **Import audio** opens the file
-picker directly and Studio's goes straight to the file import. The downloader
-logs yt-dlp's last `ERROR:` line and reports the bot check to the user.
+The server never downloads from YouTube: it asks datacenter IPs to sign in
+("confirm you're not a bot"), so yt-dlp failed on every video from the Netcup
+VPS. The audio is fetched on the user's Mac by `public/youtube-import.sh`
+(macOS only for now):
 
-YouTube import is a Rails ActiveJob, not a browser proxy. The production Dockerfile
-now installs FFmpeg, Python venv, Node 24 and `yt-dlp[default]==2026.10.21` in
-`/opt/youtube`. It enables Solid Queue in Puma (`SOLID_QUEUE_IN_PUMA=true`).
-Rebuild/redeploy the image after `bin/rack-sync`; `bin/rails db:prepare` must run
-before serving the new release. Keep `/rails/storage` persistent (audio **and**
-application/queue databases). If jobs run in a separate service, give that service
-the same storage and dependencies, and run `bin/jobs` instead of a second embedded
-supervisor. Do not run both workers unintentionally.
+1. The YouTube dialog sends the URL; Rails creates an `AudioImport` in
+   `waiting`, with a single-use `upload_token`.
+2. The dialog shows the command to paste in Terminal, built from the
+   canonical URL, the import id and the token:
+   `curl -fsSL https://fretwork.eu/youtube-import.sh | sh -s -- VIDEO_URL UPLOAD_URL TOKEN`.
+3. The script keeps `yt-dlp_macos` and, unless Deno is installed, Deno in
+   `~/Library/Caches/Fretwork` (checked against their release checksums;
+   yt-dlp updated weekly with `yt-dlp -U`). It fetches the audio stream as
+   served (m4a, else webm), without FFmpeg, and sends it to
+   `POST /api/audio_imports/:id/upload` with `Authorization: Bearer TOKEN`
+   and the title. On failure it sends `error=` with yt-dlp's last `ERROR:`
+   line, shown in the dialog.
+4. The upload route (`Api::AudioImportUploadsController`, no session, no
+   CSRF) accepts the token once, within 20 minutes, while the import waits.
+   It checks the file with `ffprobe` (m4a, webm or mp3 with an audio stream,
+   ≤30 min, ≤100 MiB) and `AudioImportPublisher` publishes it: a Play backing
+   track, or the original of a new or chosen Studio project. The video id and
+   URL come from the import, never from the script.
+5. The dialog polls the import (`waiting`, `converting`, then `ready`,
+   `error` or `cancelled`) and opens the result as before.
 
-For an existing development container, install dependencies explicitly (the current
-`nam-rails-main` already has them):
+The first import downloads about 75 MB (yt-dlp, and Deno when missing); later
+imports only fetch the audio. `test/scripts/youtube_import_script_test.rb` runs
+the script with stand-ins for yt-dlp and curl.
+
+Only users with `users.youtube_import` see the YouTube import; the rack page
+says so in `<meta name="fretwork-youtube-import">`. Others get Play's file
+picker directly and Studio's file import. Until the admin exists, grant it by
+hand:
 
 ```sh
-apt-get update && apt-get install -y python3-venv ffmpeg
-python3 -m venv /opt/youtube
-/opt/youtube/bin/pip install 'yt-dlp[default]==2026.10.21'
-# Node 24 must also be installed / on PATH.
-bin/rails db:prepare
+bin/kamal app exec 'bin/rails runner "User.find_by!(email: %q(someone@example.com)).update!(youtube_import: true)"'
 ```
 
-Optional `YT_DLP_PATH` overrides the executable. `/api/audio_imports/capabilities`
-reports availability to signed-in users. A static dist alone cannot import YouTube.
-The development adapter is async: jobs survive page closure, but not a server
-restart; stale jobs become errors after 20 minutes. Production Solid Queue persists
-queued work. Running download processes interrupted by a crash are not transparently
-resumable: retry a failed job. Temporary directories are cleaned on normal completion,
-error and cancellation; an OS kill may leave temporary files for operational cleanup.
-
-Limits: single HTTPS YouTube video, non-live, ≤30 min, ≤100 MiB MP3; one active job
-per account, three admitted globally on the current SQLite deployment. Download
-subprocesses have deadlines, bounded output/disk usage and process-group cancellation.
-Account quota is checked before publication. Progress and cancel are private to the
-initiator; ready audio becomes a normal private Studio project with source URL,
-video ID, title, duration and import time. Reopening Import audio reconnects to the
-latest job; terminal jobs are not polled. No cookies, browser credentials, arbitrary
-URLs, external proxy service or CAPTCHA bypass are used. YouTube changes may require
-a reviewed yt-dlp update; unavailable/restricted videos return an error.
+Limits: single HTTPS YouTube video, non-live, ≤30 min, ≤100 MiB; one active
+import per account; imports that do not move for 20 minutes become errors.
+Account and project quotas are checked before publication. Status and cancel
+are private to the initiator. To try the script in development, start an
+import from the dialog: the command it shows targets `http://localhost:3000`,
+which the script accepts besides HTTPS.
 
 WebNN stays under **Change model / settings**: CPU/GPU/NPU preferences, Demucs4 only,
 isolated ORT1.30 Worker. Each audio block is compared with ORT1.30 WASM before

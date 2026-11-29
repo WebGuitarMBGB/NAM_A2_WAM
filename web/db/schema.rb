@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_12_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_110000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -51,6 +51,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_12_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.json "destination", default: {}, null: false
+    t.string "upload_token"
+    t.index ["upload_token"], name: "index_audio_imports_on_upload_token", unique: true
     t.index ["user_id", "created_at"], name: "index_audio_imports_on_user_id_and_created_at"
     t.index ["user_id"], name: "index_audio_imports_on_user_id"
   end
@@ -218,6 +220,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_12_120000) do
     t.json "preferences", default: {}, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "youtube_import", default: false, null: false
     t.index ["email"], name: "index_users_on_email", unique: true
   end
 

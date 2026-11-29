@@ -30,7 +30,6 @@ class DeployTest < ActiveSupport::TestCase
     assert_equal "www.fretwork.eu", clear.fetch("APP_HOST_ALIASES")
     assert_equal "Fretwork <no-reply@fretwork.eu>", clear.fetch("MAIL_FROM")
     assert clear.fetch("SOLID_QUEUE_IN_PUMA")
-    assert_equal "false", clear.fetch("YOUTUBE_IMPORT_ENABLED")
     assert_equal "fretwork-storage-eu", clear.fetch("R2_BUCKET")
     assert_equal "fretwork-backups-eu", clear.fetch("LITESTREAM_REPLICA_BUCKET")
     [ "R2_ENDPOINT", "LITESTREAM_REPLICA_ENDPOINT" ].each do |name|

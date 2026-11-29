@@ -20,7 +20,7 @@ import {audioImportDialog, importDestinationFields} from './AudioImportDialog.js
 import {actionsRow, button, confirmDialog, createDialog, promptDialog} from '../account/dialogs.js';
 import {FACTORY_PRESETS} from '../account/FactoryPresets.js';
 import {buildWaveformPeaks} from '../source-separation/CompactWaveform.js';
-import {AudioImportWatcher, importActive} from './AudioImportWatcher.js';
+import {AudioImportWatcher, importActive, youtubeImportCommand} from './AudioImportWatcher.js';
 import {StudioMixExporter, exportRange, mixExportAvailability, mixExportName} from './StudioMixExporter.js';
 import {SeparationPersistence} from './SeparationPersistence.js';
 import {StudioSeparationView} from './StudioSeparationView.js';
@@ -783,11 +783,26 @@ export class ProjectsWorkspace extends EventTarget {
     const cancel=button('Cancel import'),open=button(onImported ? 'Use in Play' : 'Open in Studio',{primary:true});
     const status=element('p',{role:'status',className:'host-help',textContent:'Checking server…'});
     const progress=element('progress',{max:100,hidden:true});
+    // YouTube refuses the server: the user's Mac fetches the audio with this command.
+    const mac=/Mac/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
+    const commandText=element('code');
+    const copy=button('Copy command',{primary:true});
+    const command=element('div',{className:'youtube-import-command',hidden:true});
+    command.append(
+      element('p',{textContent:mac ? 'On this Mac, open Terminal, paste this command and press Return:' : 'On a Mac, open Terminal, paste this command and press Return. The script runs on macOS only for now; elsewhere, download the audio yourself and use Import from a file.'}),
+      commandText,actionsRow(copy));
+    copy.onclick=async()=>{
+      try{await globalThis.navigator.clipboard.writeText(commandText.textContent);copy.textContent='Copied';}
+      catch{copy.textContent='Select the command and copy it';}
+    };
     let job=null,available=false,pending=false,closed=false,opening=false,openedId=null,retry=false;
     const render=value=>{
       job=value;const active=importActive(job),ready=job?.state==='ready'&&Boolean(job.projectId||job.backingTrackId);
-      status.textContent=(ready ? (retry ? 'Audio ready.' : 'Audio ready · opening…') : job?.message || job?.state) || 'Ready. Up to 30 minutes / 100 MiB. Import audio you are allowed to use.';
-      progress.hidden=!active;
+      const script=job?.state==='waiting' ? youtubeImportCommand(job) : null;
+      if(script!==null&&commandText.textContent!==script){commandText.textContent=script;copy.textContent='Copy command';}
+      command.hidden=script===null;
+      status.textContent=(ready ? (retry ? 'Audio ready.' : 'Audio ready · opening…') : script ? 'Waiting for the script… The command works once, within 20 minutes.' : job?.message || job?.state) || 'Ready. Up to 30 minutes / 100 MiB. Import audio you are allowed to use.';
+      progress.hidden=!active||job?.state==='waiting';
       if(Number.isFinite(job?.progress))progress.value=job.progress;else progress.removeAttribute('value');
       form.hidden=active||ready||(pending&&!job);
       start.disabled=!available||active||pending;url.disabled=active||pending;destination.root.inert=active||pending;
@@ -822,7 +837,7 @@ export class ProjectsWorkspace extends EventTarget {
     const watcher=new AudioImportWatcher({api:this.api,onChange:render});
     this.audioImportDialog?.close();this.audioImportDialog=dialog;
     form.append(label,url,destination.root,actionsRow(start));
-    body.append(form,status,progress,actionsRow(cancel,open));
+    body.append(form,command,status,progress,actionsRow(cancel,open));
     dialog.addEventListener('close',()=>{closed=true;watcher.stop();if(this.audioImportDialog===dialog)this.audioImportDialog=null;},{once:true});
     cancel.onclick=async()=>{
       pending=true;render(job);watcher.stop();
@@ -845,7 +860,7 @@ export class ProjectsWorkspace extends EventTarget {
       available=capabilities.available;
       const running=jobs.find(importActive);
       if(running)watcher.watch(running);else render(null);
-      if(!available)status.textContent='YouTube import is unavailable on this server. Rails needs yt-dlp, Node.js and FFmpeg; a static deployment cannot download YouTube audio.';
+      if(!available)status.textContent='YouTube import is not enabled for your account. Import an audio file instead.';
     }catch(error){if(!closed)status.textContent=error.message;}
   }
 

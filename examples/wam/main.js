@@ -107,7 +107,7 @@ function message(text, error = false) {
 // Developer tools (guitar source in the navigation column) need FRETWORK_DEV_TOOLS=1 in web/.env;
 // Rails says so in <meta name="fretwork-dev-tools">. The static server.mjs page has no such meta.
 const devTools = document.querySelector('meta[name="fretwork-dev-tools"]')?.content === 'true';
-// Rails hides the YouTube import when YouTube blocks the server (YOUTUBE_IMPORT_ENABLED=false).
+// Rails offers the YouTube import only to users granted it (users.youtube_import).
 const youtubeImport = document.querySelector('meta[name="fretwork-youtube-import"]')?.content !== 'false';
 
 // Dry guitar files for the guitar source, listed by the development host only. Without developer

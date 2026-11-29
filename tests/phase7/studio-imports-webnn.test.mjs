@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {AudioImportWatcher} from '../../examples/wam/projects/AudioImportWatcher.js';
+import {AudioImportWatcher, importActive, youtubeImportCommand} from '../../examples/wam/projects/AudioImportWatcher.js';
 import {isWebNN,validateWebNNSelection,validateWebNNEvidence,backendLabel} from '../../examples/wam/source-separation/StudioWebNN.js';
 import {webnnAudioParity} from '../../examples/wam/source-separation/WebNNParity.js';
 import {ProjectsWorkspace} from '../../examples/wam/projects/ProjectsWorkspace.js';
@@ -10,16 +10,16 @@ const tick=()=>new Promise(r=>setImmediate(r));
 test('YouTube watcher polls running jobs only and stops at terminal states or dialog/account close',async()=>{
  const tasks=[],values=[];let calls=0;
  const watcher=new AudioImportWatcher({api:{async getAudioImport(){calls++;return {id:1,state:'ready',projectId:9};}},onChange:j=>values.push(j),schedule:fn=>{tasks.push(fn);return fn;},unschedule:()=>{}});
- watcher.watch({id:1,state:'downloading'});assert.equal(tasks.length,1);
+ watcher.watch({id:1,state:'converting'});assert.equal(tasks.length,1);
  await tasks.shift()();assert.equal(calls,1);assert.equal(values.at(-1).state,'ready');assert.equal(tasks.length,0);
  let resolve;watcher.api.getAudioImport=()=>new Promise(r=>resolve=r);
- watcher.watch({id:1,state:'queued'});const running=tasks.shift()();watcher.stop();resolve({id:1,state:'ready'});await running;
- assert.equal(values.at(-1).state,'queued','old account result ignored');
+ watcher.watch({id:1,state:'waiting'});const running=tasks.shift()();watcher.stop();resolve({id:1,state:'ready'});await running;
+ assert.equal(values.at(-1).state,'waiting','old account result ignored');
  watcher.watch({state:'cancelled'});assert.equal(tasks.length,0);
 });
 test('YouTube poll network failure is terminal and gives a reconnect instruction',async()=>{
  let poll,result;const watcher=new AudioImportWatcher({api:{getAudioImport:async()=>{throw Error('offline');}},schedule:fn=>poll=fn,unschedule:()=>{},onChange:j=>result=j});
- watcher.watch({id:1,state:'queued'});await poll();assert.equal(result.state,'error');assert.match(result.message,/Reopen Import audio/);
+ watcher.watch({id:1,state:'waiting'});await poll();assert.equal(result.state,'error');assert.match(result.message,/Reopen Import audio/);
 });
 test('Tone import opens the server original and preserves local file as upload, no synthetic URL fetch',async()=>{
  for(const file of [null,{name:'local.mp3'}]){
@@ -77,4 +77,18 @@ test('WebNN context loss interrupts reference or inference work, without waiting
  const stalled=guard(new Promise(()=>{}));lose({message:'device disconnected'});
  await assert.rejects(stalled,/device disconnected/);
  assert.equal(await contextGuard(null)(Promise.resolve(7)),7);
+});
+
+test('YouTube imports are active while waiting for the Mac script or converting on the server',()=>{
+ assert.deepEqual(['waiting','converting','ready','error','cancelled','queued'].map(state=>importActive({state})),[true,true,false,false,false,false]);
+});
+
+test('the Terminal command carries the canonical video URL, upload link and token, and refuses anything else',()=>{
+ const job={id:42,url:'https://www.youtube.com/watch?v=9rPbKNMjuzI',uploadToken:'YrS5fg1o2NJmAgXdbFCgZk3K'};
+ assert.equal(youtubeImportCommand(job,'https://fretwork.eu'),
+  "curl -fsSL https://fretwork.eu/youtube-import.sh | sh -s -- 'https://www.youtube.com/watch?v=9rPbKNMjuzI' 'https://fretwork.eu/api/audio_imports/42/upload' 'YrS5fg1o2NJmAgXdbFCgZk3K'");
+ assert.match(youtubeImportCommand(job,'http://localhost:3000'),/^curl -fsSL http:\/\/localhost:3000\/youtube-import\.sh /);
+ for(const bad of [{...job,url:"https://www.youtube.com/watch?v=9rPbKNMjuzI'; rm -rf ~; '"},{...job,uploadToken:"x' y"},{...job,uploadToken:null},{...job,id:'42'}])
+  assert.equal(youtubeImportCommand(bad,'https://fretwork.eu'),null);
+ assert.equal(youtubeImportCommand(job,"https://evil.test'; rm"),null);
 });

@@ -1,10 +1,19 @@
+# A YouTube import: "waiting" for the user's local script (public/youtube-import.sh)
+# to upload the audio with upload_token, then "converting" while the server
+# checks and publishes it (AudioImportPublisher).
 class AudioImport < ApplicationRecord
-  ACTIVE = %w[queued metadata downloading converting].freeze
+  ACTIVE = %w[waiting converting].freeze
   TERMINAL = %w[ready error cancelled].freeze
+  MAX_BYTES = 100.megabytes
+  MAX_DURATION = 1800
   belongs_to :user
+  has_secure_token :upload_token
+  attribute :state, :string, default: "waiting"
   validates :state, inclusion: {in: ACTIVE + TERMINAL}
+  # How long the script has to upload once the import is created.
+  UPLOAD_WINDOW = 20.minutes
   def self.expire_stale!
-    where(state:ACTIVE).where("updated_at < ?",20.minutes.ago).update_all(state:"error",message:"Import interrupted; start again",updated_at:Time.current)
+    where(state:ACTIVE).where("updated_at < ?",UPLOAD_WINDOW.ago).update_all(state:"error",message:"Import interrupted; start again",updated_at:Time.current)
   end
   def self.youtube_url(value)
     uri = URI.parse(value.to_s)
@@ -19,7 +28,8 @@ class AudioImport < ApplicationRecord
   rescue URI::InvalidURIError
     raise ArgumentError, "Invalid YouTube URL"
   end
+  def video_id = URI.decode_www_form(URI.parse(url).query.to_s).to_h["v"]
   def snapshot
-    {id:,state:,progress:,message:,metadata:,projectId:project_id,sourceTrackId:metadata["sourceTrackId"],backingTrackId:metadata["backingTrackId"]&.then { |id| "upload-#{id}" },target:destination["target"]}
+    {id:,url:,uploadToken:(upload_token if state=="waiting"),state:,progress:,message:,metadata:,projectId:project_id,sourceTrackId:metadata["sourceTrackId"],backingTrackId:metadata["backingTrackId"]&.then { |id| "upload-#{id}" },target:destination["target"]}
   end
 end

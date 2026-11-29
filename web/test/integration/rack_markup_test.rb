@@ -22,16 +22,15 @@ class RackMarkupTest < ActionDispatch::IntegrationTest
     with_dev_tools("1") { get "/rack/" }
     assert_select "meta[name=fretwork-dev-tools][content=true]"
   end
-  test "rack page tells whether the YouTube import is offered (YOUTUBE_IMPORT_ENABLED)" do
-    previous = ENV["YOUTUBE_IMPORT_ENABLED"]
-    ENV.delete("YOUTUBE_IMPORT_ENABLED")
-    get "/rack/"
-    assert_select "meta[name=fretwork-youtube-import][content=true]"
-    ENV["YOUTUBE_IMPORT_ENABLED"] = "false"
+  test "rack page offers the YouTube import only to users granted users.youtube_import" do
     get "/rack/"
     assert_select "meta[name=fretwork-youtube-import][content=false]"
-  ensure
-    ENV["YOUTUBE_IMPORT_ENABLED"] = previous
+    sign_in_as(users(:alice))
+    get "/rack/"
+    assert_select "meta[name=fretwork-youtube-import][content=false]"
+    users(:alice).update!(youtube_import: true)
+    get "/rack/"
+    assert_select "meta[name=fretwork-youtube-import][content=true]"
   end
   test "Studio exposes one separation entry and leaves duration selection to its dialog" do
     get "/rack/"

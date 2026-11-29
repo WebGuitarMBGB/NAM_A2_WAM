@@ -21,6 +21,8 @@ Rails.application.routes.draw do
   namespace :api, defaults: { format: :json } do
     resources :audio_imports, only: %i[index create show destroy] do
       get :capabilities, on: :collection
+      # The user's local script uploads the audio here (token, no session).
+      resource :upload, only: :create, controller: :audio_import_uploads
     end
     resources :backing_tracks, only: %i[index create update destroy] do
       get :audio, on: :member

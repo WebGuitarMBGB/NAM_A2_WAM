@@ -44,8 +44,6 @@ env:
     SMTP_PORT: 2525
     SMTP_AUTHENTICATION: plain
     SOLID_QUEUE_IN_PUMA: true
-    # YouTube blocks the VPS IP (README, "Studio audio imports").
-    YOUTUBE_IMPORT_ENABLED: "false"
     # Cloudflare R2, EU jurisdiction (.eu. endpoint): audio through Active
     # Storage, and the SQLite replicas of Litestream.
     R2_BUCKET: fretwork-storage-eu
