@@ -10,7 +10,8 @@ class UserTest < ActiveSupport::TestCase
 
   test "account json exposes only public fields" do
     json = users(:alice).account_json
-    assert_equal %i[id email name preferences].sort, json.keys.sort
+    assert_equal %i[id email name preferences admin].sort, json.keys.sort
     assert_equal "alice@example.com", json[:name]
+    assert_equal false, json[:admin]
   end
 end

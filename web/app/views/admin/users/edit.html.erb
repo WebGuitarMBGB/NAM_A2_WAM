@@ -1,0 +1,33 @@
+<% content_for :title, @user.email %>
+<p class="admin-crumb"><%= link_to "← Users", admin_users_path %></p>
+<div class="admin-head">
+  <p class="auth-kicker">User</p>
+  <h1><%= @user.email %></h1>
+  <p class="auth-help">
+    <% if @user.name.present? %><%= @user.name %> · <% end %>
+    Signed up <%= l @user.created_at.to_date, format: :long %>
+    · Last seen <%= @last_seen_at ? "#{time_ago_in_words(@last_seen_at)} ago" : "never (no active session)" %>
+  </p>
+</div>
+
+<dl class="admin-stats">
+  <% @stats.each do |label, value| %>
+    <div class="admin-stat"><dt><%= label %></dt><dd><%= value %></dd></div>
+  <% end %>
+</dl>
+
+<section class="auth-card admin-card" aria-labelledby="access-title">
+  <h2 id="access-title">Access</h2>
+  <% if @user.errors.any? %><p class="auth-error" role="alert"><%= @user.errors.full_messages.to_sentence %></p><% end %>
+  <%= form_with model: @user, url: admin_user_path(@user), method: :patch, class: "admin-form" do |form| %>
+    <label class="admin-toggle">
+      <%= form.check_box :admin, disabled: @user == current_user %>
+      <span><strong>Admin</strong><small><%= @user == current_user ? "You cannot remove your own admin access." : "Sees the Admin entry and manages users." %></small></span>
+    </label>
+    <label class="admin-toggle">
+      <%= form.check_box :youtube_import %>
+      <span><strong>YouTube import</strong><small>Imports audio from YouTube in Play and Studio with the local script.</small></span>
+    </label>
+    <%= form.submit "Save", class: "auth-button" %>
+  <% end %>
+</section>

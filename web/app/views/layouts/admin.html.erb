@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title><%= content_for(:title) || "Admin" %> · Fretwork</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="robots" content="noindex">
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/auth.css">
+    <link rel="stylesheet" href="/admin.css">
+  </head>
+
+  <body>
+    <header class="admin-bar">
+      <a class="admin-back" href="/rack/">← Fretwork</a>
+      <nav aria-label="Admin"><a href="<%= admin_users_path %>" aria-current="<%= controller_name == "users" ? "page" : nil %>">Users</a></nav>
+      <span class="admin-me"><%= current_user.email %></span>
+    </header>
+    <main class="admin-main">
+      <% if notice %><p class="admin-flash" role="status"><%= notice %></p><% end %>
+      <%= yield %>
+    </main>
+  </body>
+</html>

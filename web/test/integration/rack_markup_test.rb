@@ -32,6 +32,16 @@ class RackMarkupTest < ActionDispatch::IntegrationTest
     get "/rack/"
     assert_select "meta[name=fretwork-youtube-import][content=true]"
   end
+  test "rack page shows the Admin entry to admin accounts only" do
+    get "/rack/"
+    assert_select "a#adminLink[href='/admin'][hidden]", count: 1
+    sign_in_as(users(:alice))
+    get "/rack/"
+    assert_equal false, JSON.parse(css_select("#currentUser").text)["admin"]
+    users(:alice).update!(admin: true)
+    get "/rack/"
+    assert_equal true, JSON.parse(css_select("#currentUser").text)["admin"]
+  end
   test "Studio exposes one separation entry and leaves duration selection to its dialog" do
     get "/rack/"
     assert_select "#studioSeparation[hidden]", count: 1

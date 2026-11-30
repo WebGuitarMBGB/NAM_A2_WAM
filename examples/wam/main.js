@@ -277,6 +277,8 @@ async function initialize() {
   CabinetPlugin.configureTone3000(window.NAM_A2_WAM_CONFIG?.tone3000 || {});
   // Before createGui(): the GUIs pick their favorites/preferences stores up here.
   const accountIntegration = setupAccount({NamPlugin, CabinetPlugin, ModelFavorites, ImpulseResponseLibrary});
+  const syncAdminLink = () => { $('#adminLink').hidden = !accountIntegration.account?.user?.admin; };
+  syncAdminLink(); accountIntegration.account?.addEventListener('change', syncAdminLink);
   projects = new ProjectsWorkspace({api: accountIntegration.account?.api ?? null, account: accountIntegration.account,
     requestSignIn: () => $('#accountSignIn').click(), report: message,
     player: projectPlayer, createRenderer: (options) => new Renderer(options), liveInputEnabled: () => liveInputEnabled, openLinked: linkedProject, youtubeImport});

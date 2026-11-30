@@ -24,6 +24,8 @@
       <nav class="host-nav" id="hostNav" aria-label="Main">
         <button class="host-nav-item" type="button" data-nav="tone" title="Play"><tl-icon name="playAlong"></tl-icon><span>Play</span></button>
         <button class="host-nav-item" type="button" data-nav="projects" title="Studio"><tl-icon name="audio"></tl-icon><span>Studio</span></button>
+        <!-- Rails admin pages, shown by main.js to admin accounts only (account user.admin). -->
+        <a class="host-nav-item" id="adminLink" href="/admin" title="Admin" hidden><tl-icon name="shield"></tl-icon><span>Admin</span></a>
       </nav>
       <div class="host-nav host-nav-bottom">
         <!-- Shown only when the audio engine is offline (EngineStatus.js). -->

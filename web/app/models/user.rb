@@ -29,8 +29,9 @@ class User < ApplicationRecord
   end
 
   # Payload injected in the rack page and returned by /api/me.
+  # admin shows the Admin entry in the rack navigation.
   def account_json
-    { id:, email:, name: display_name, preferences: }
+    { id:, email:, name: display_name, preferences:, admin: admin? }
   end
 
   # Whitelisted, type-checked preference values; unknown keys are ignored.

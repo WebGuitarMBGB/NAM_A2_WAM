@@ -1,0 +1,35 @@
+<% content_for :title, "Users" %>
+<div class="admin-head">
+  <p class="auth-kicker">Admin</p>
+  <h1>Users <span class="admin-count"><%= @users.size %></span></h1>
+</div>
+<div class="admin-table-wrap">
+  <table class="admin-table">
+    <thead>
+      <tr>
+        <th scope="col">User</th>
+        <th scope="col">Signed up</th>
+        <th scope="col">Access</th>
+        <th scope="col" class="num">Play tracks</th>
+        <th scope="col" class="num">Studio projects</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @users.each do |user| %>
+        <tr>
+          <td>
+            <%= link_to user.email, edit_admin_user_path(user), class: "admin-user-link" %>
+            <% if user.name.present? %><span class="admin-sub"><%= user.name %></span><% end %>
+          </td>
+          <td><time datetime="<%= user.created_at.iso8601 %>"><%= l user.created_at.to_date, format: :long %></time></td>
+          <td><span class="admin-badges">
+            <% if user.admin? %><span class="admin-badge is-accent">Admin</span><% end %>
+            <% if user.youtube_import? %><span class="admin-badge">YouTube</span><% end %>
+          </span></td>
+          <td class="num"><%= user.backing_tracks_count %></td>
+          <td class="num"><%= user.projects_count %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>

@@ -62,6 +62,7 @@ body[data-host-nav="collapsed"] .host-shell { --host-nav-width: 56px; }
 .host-nav-bottom { margin-top: auto; border-top: 1px solid var(--tl-border-subtle); }
 .host-nav-item { display: flex; align-items: center; gap: var(--tl-space-3); width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--tl-radius-md);
   background: none; color: var(--tl-text-2); font: inherit; font-size: var(--tl-fs-control); font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
+a.host-nav-item { text-decoration: none; }
 .host-nav-item:hover { background: var(--tl-surface-3); color: var(--tl-text); }
 .host-nav-item:focus-visible { outline: none; box-shadow: var(--tl-focus-ring); }
 .host-nav-item[aria-current="page"] { border-color: var(--tl-accent-border); background: var(--tl-accent-tint); color: var(--tl-accent); }

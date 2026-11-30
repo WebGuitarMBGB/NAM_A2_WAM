@@ -18,6 +18,11 @@ Rails.application.routes.draw do
 
   get "api/me", to: "accounts#show", as: :api_me
 
+  namespace :admin do
+    root to: "users#index"
+    resources :users, only: %i[index edit update]
+  end
+
   namespace :api, defaults: { format: :json } do
     resources :audio_imports, only: %i[index create show destroy] do
       get :capabilities, on: :collection
