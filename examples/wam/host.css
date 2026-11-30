@@ -359,7 +359,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .track-row.drop-after::after { bottom: -1px; }
 .track-label { display: flex; gap: var(--tl-space-3); min-width: 0; padding: 12px 14px 12px 16px; background: var(--tl-surface-1); border-right: 1px solid var(--tl-border-subtle); }
 .track-row:hover .track-label { background: var(--tl-surface-2); }
-.track-row.selected .track-label { background: var(--tl-surface-4); box-shadow: inset 3px 0 var(--tl-accent); }
+.track-row.selected .track-label { background: var(--tl-accent-tint-strong); }
 .track-icon { flex: none; display: grid; place-items: center; color: var(--tl-text-2); }
 .track-row.recordable .track-icon { color: var(--tl-accent-muted); }
 .track-row.selected .track-icon { color: var(--tl-accent); }
@@ -386,6 +386,8 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .track-mode-s.active { color: #121212; background: #6cc4ff; border-color: #6cc4ff; }
 .track-mode-i.active { color: var(--tl-on-accent); background: var(--tl-accent); border-color: var(--tl-accent); }
 .track-volume { flex: 1; min-width: 70px; }
+/* The fader fill shares the selected header tint: lift it so the volume still reads on a selected track. */
+.track-row.selected .track-volume::part(fill) { background: color-mix(in srgb, var(--tl-accent) 30%, var(--tl-surface-4)); }
 .track-pan { flex: none; }
 .track-lane { display: flex; min-width: 0; padding: 0 18px; color: var(--tl-text-2); font: 500 var(--tl-fs-xs) var(--tl-font-mono); }
 .track-lane-area { position: relative; flex: 1; display: flex; align-items: center; min-width: 0;
