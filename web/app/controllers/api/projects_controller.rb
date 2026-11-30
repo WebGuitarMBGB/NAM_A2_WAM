@@ -1,10 +1,10 @@
-# Projects the user owns or that were shared with them (read-only). Only the
-# owner writes: a shared viewer gets 403, anyone else 404.
+# Projects the user owns or that were shared with them. Only the owner
+# changes or deletes a project: members get 403, anyone else 404.
 class Api::ProjectsController < Api::BaseController
   include ProjectAccess
 
   def index
-    projects = Project.visible_to(current_user).includes(:user, tracks: { audio_attachment: :blob }).order(updated_at: :desc)
+    projects = Project.visible_to(current_user).includes(:user, :shares, tracks: { audio_attachment: :blob }).order(updated_at: :desc)
     render json: projects.map { |project| ProjectJson.summary(project, current_user) }
   end
 
@@ -41,6 +41,7 @@ class Api::ProjectsController < Api::BaseController
     def project_attributes
       attributes = json_body.slice("name", "bpm")
       attributes["time_signature"] = json_body["timeSignature"] if json_body.key?("timeSignature")
+      attributes["contributions_visibility"] = json_body["contributionsVisibility"] if json_body.key?("contributionsVisibility")
       # A tempo sent without its origin was chosen by someone, never left as "default".
       if json_body.key?("bpmSource") then attributes["bpm_source"] = json_body["bpmSource"]
       elsif attributes.key?("bpm") then attributes["bpm_source"] = "user"

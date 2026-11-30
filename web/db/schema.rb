@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_120000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -96,6 +96,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120000) do
     t.integer "user_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "role", default: "viewer", null: false
     t.index ["project_id", "user_id"], name: "index_project_shares_on_project_id_and_user_id", unique: true
     t.index ["project_id"], name: "index_project_shares_on_project_id"
     t.index ["user_id"], name: "index_project_shares_on_user_id"
@@ -110,6 +111,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120000) do
     t.integer "active_separation_id"
     t.string "time_signature", default: "4/4", null: false
     t.string "bpm_source", default: "default", null: false
+    t.string "contributions_visibility", default: "everyone", null: false
     t.index ["active_separation_id"], name: "index_projects_on_active_separation_id"
     t.index ["user_id", "updated_at"], name: "index_projects_on_user_id_and_updated_at"
     t.index ["user_id"], name: "index_projects_on_user_id"
@@ -178,6 +180,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120000) do
     t.index ["token_digest"], name: "index_sign_in_tokens_on_token_digest", unique: true
   end
 
+  create_table "track_mixes", force: :cascade do |t|
+    t.integer "track_id", null: false
+    t.integer "user_id", null: false
+    t.integer "volume"
+    t.integer "pan"
+    t.boolean "mute"
+    t.boolean "solo"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["track_id"], name: "index_track_mixes_on_track_id"
+    t.index ["user_id", "track_id"], name: "index_track_mixes_on_user_id_and_track_id", unique: true
+    t.index ["user_id"], name: "index_track_mixes_on_user_id"
+  end
+
   create_table "tracks", force: :cascade do |t|
     t.integer "project_id", null: false
     t.integer "position", default: 0, null: false
@@ -241,6 +257,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120000) do
   add_foreign_key "separations", "tracks", column: "source_track_id"
   add_foreign_key "separations", "users", column: "creator_id"
   add_foreign_key "sessions", "users"
+  add_foreign_key "track_mixes", "tracks", on_delete: :cascade
+  add_foreign_key "track_mixes", "users", on_delete: :cascade
   add_foreign_key "tracks", "presets", on_delete: :nullify
   add_foreign_key "tracks", "projects", on_delete: :cascade
   add_foreign_key "tracks", "separations"

@@ -5,6 +5,7 @@ import {StudioRecording} from '../../examples/wam/projects/recording/StudioRecor
 import {estimateTempo} from '../../examples/wam/projects/TempoAnalysis.js';
 import {TempoDetection} from '../../examples/wam/projects/TempoDetection.js';
 import {barSeconds,barBeat,timelineLength,loopToBars,loopFromBars} from '../../examples/wam/projects/ProjectsModel.js';
+import {ownerWorkspace} from './owner-workspace.mjs';
 function metronomeFixture(){
  const voices=[],context={currentTime:0,sampleRate:48000,destination:{},createOscillator(){const o={frequency:{},connect:n=>n,disconnect(){this.disconnected=true;},start(t){this.at=t;},stop(t){this.end=t;}};voices.push(o);return o;},createGain(){return{gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect:n=>n,disconnect(){}};}};
  let tick;const m=new Metronome(context,context.destination,{schedule:fn=>(tick=fn,1),cancel(){tick=null;}});
@@ -34,7 +35,7 @@ test('arming prepares an input and meter without enabling speaker monitoring; di
   const r=Object.create(StudioRecording.prototype);let enabled=0,released=0;
   const track={id:4,origin:'personal',instrument:'guitar',presetSnapshot:{a:{entries:[]}},inputMonitoring:false};
   r.state='idle';r.pending=new Map();r.source={liveInput:{},createDITap:()=>({node:{raw:true},release(){released++;}})};
-  const w=r.workspace={player:{playing:false},owned:true,selectedId:4,project:{id:9,tracks:[track]},get selectedTrack(){return this.project.tracks[0];},setTracks(t){this.project.tracks=t;}};
+  const w=r.workspace=ownerWorkspace({player:{playing:false},owned:true,selectedId:4,project:{id:9,tracks:[track]},get selectedTrack(){return this.project.tracks[0];},setTracks(t){this.project.tracks=t;}});
   r.enableLive=async()=>{enabled++;};r.context={resume:async()=>{}};r.render=()=>{};
   await r.arm();assert.equal(enabled,1);assert.equal(r.armedId,4);assert.equal(w.selectedTrack.inputMonitoring,false);assert.ok(r.meterSource(4).raw);
   w.player={playing:true};assert.equal(r.meterSource(4),null);r.state='recording';assert.ok(r.meterSource(4).raw);r.state='idle';

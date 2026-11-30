@@ -17,6 +17,7 @@ class Track < ApplicationRecord
   has_many :source_separations, class_name: "Separation", foreign_key: :source_track_id, dependent: :restrict_with_error
   belongs_to :preset, optional: true
   has_many :recording_revisions, dependent: :destroy
+  has_many :mixes, class_name: "TrackMix", dependent: :delete_all
   has_one_attached :audio
 
   normalizes :name, with: ->(name) { name.squish }
@@ -65,7 +66,9 @@ class Track < ApplicationRecord
     end
 
     def preset_belongs_to_owner
-      errors.add(:preset, "is not one of the project owner's presets") if preset && preset.user_id != project&.user_id
+      return unless preset && preset.user_id != project&.user_id && preset.user_id != creator_id
+
+      errors.add(:preset, "is not one of the presets of the project owner or of the track's author")
     end
 
     def audio_is_a_sound_file

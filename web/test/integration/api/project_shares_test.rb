@@ -58,4 +58,51 @@ class Api::ProjectSharesTest < ActionDispatch::IntegrationTest
     delete mine_api_project_shares_path(projects(:alice_song)), as: :json
     assert_response :not_found
   end
+
+  test "the owner shares with a role and changes it later" do
+    sign_in_as users(:alice)
+    project = projects(:alice_song)
+    post api_project_shares_path(project), params: { email: "bob@example.com", role: "contributor" }, as: :json
+    assert_response :created
+    assert_equal "contributor", response.parsed_body["role"]
+    share_id = response.parsed_body["id"]
+
+    patch api_project_share_path(project, share_id), params: { role: "editor" }, as: :json
+    assert_response :success
+    assert_equal "editor", ProjectShare.find(share_id).role
+    patch api_project_share_path(project, share_id), params: { role: "owner" }, as: :json
+    assert_response :unprocessable_content
+    patch api_project_share_path(project, share_id), params: {}, as: :json
+    assert_response :bad_request
+
+    get api_project_shares_path(project)
+    assert_equal [ "editor" ], response.parsed_body.map { |share| share["role"] }
+
+    sign_in_as users(:bob) # an editor still does not manage the shares
+    patch api_project_share_path(project, share_id), params: { role: "viewer" }, as: :json
+    assert_response :forbidden
+    assert_equal "editor", ProjectShare.find(share_id).role
+  end
+
+  test "a share made without a role is a viewer" do
+    sign_in_as users(:alice)
+    post api_project_shares_path(projects(:alice_song)), params: { email: "bob@example.com" }, as: :json
+    assert_equal "viewer", response.parsed_body["role"]
+  end
+
+  test "only the owner sets who sees the contributions" do
+    project = projects(:alice_song)
+    project.shares.create!(user: users(:bob), role: "editor")
+    sign_in_as users(:alice)
+    patch api_project_path(project), params: { contributionsVisibility: "owner" }, as: :json
+    assert_response :success
+    assert_equal "owner", response.parsed_body["contributionsVisibility"]
+    patch api_project_path(project), params: { contributionsVisibility: "nobody" }, as: :json
+    assert_response :unprocessable_content
+
+    sign_in_as users(:bob)
+    patch api_project_path(project), params: { contributionsVisibility: "everyone" }, as: :json
+    assert_response :forbidden
+    assert_equal "owner", project.reload.contributions_visibility
+  end
 end

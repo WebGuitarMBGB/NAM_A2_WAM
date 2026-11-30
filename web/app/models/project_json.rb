@@ -2,20 +2,37 @@
 module ProjectJson
   extend self
 
-  def summary(project, viewer, track_count: nil, tracks: project.tracks)
+  # Only the tracks the viewer may see count (docs/PROJECT_SHARING.md).
+  def summary(project, viewer, track_count: nil, tracks: nil)
+    tracks ||= visible_tracks(project, viewer, project.tracks)
     { id: project.id, name: project.name, bpm: project.bpm, bpmSource: project.bpm_source, timeSignature: project.time_signature, owned: project.owned_by?(viewer),
       owner: { id: project.user.id, name: project.user.display_name }, trackCount: track_count || visible_track_count(project, tracks),
       duration: duration(tracks), createdAt: project.created_at, updatedAt: project.updated_at }
   end
 
   def full(project, viewer)
-    tracks = project.tracks.with_attached_audio.includes(:preset, :separation).to_a
-    json = summary(project, viewer, track_count: visible_track_count(project, tracks), tracks: tracks).merge(tracks: tracks.map { |track| self.track(track) })
+    permissions = project.permissions_for(viewer)
+    tracks = visible_tracks(project, viewer, project.tracks.with_attached_audio.includes(:preset, :separation))
+    mixes = viewer ? TrackMix.where(user: viewer, track_id: tracks.map(&:id)).index_by(&:track_id) : {}
+    track_json = tracks.map do |track|
+      json = self.track(track)
+      mix = mixes[track.id]
+      mix && !permissions.edit_track?(track) ? own_mix(json, mix) : json
+    end
+    json = summary(project, viewer, track_count: visible_track_count(project, tracks), tracks: tracks).merge(tracks: track_json)
+    json[:permissions] = permissions.as_json
+    json[:contributionsVisibility] = project.contributions_visibility
     batches = viewer && project.owned_by?(viewer) ? project.separations : project.separations.where(state: "ready")
     json[:separations] = batches.includes(:creator, :parts).order(:created_at).map { |separation| self.separation(separation) }
     json[:activeSeparationId] = project.active_separation_id
     json[:shares] = project.shares.includes(:user).order(:created_at).map { |share| self.share(share) } if json[:owned]
     json
+  end
+
+  # Filtered in memory: the projects list preloads tracks and shares.
+  def visible_tracks(project, viewer, tracks)
+    permissions = project.permissions_for(viewer)
+    tracks.to_a.select { |track| permissions.visible_track?(track) }
   end
 
   # Count the restored deck, not the archive of every separation and mix.
@@ -48,8 +65,15 @@ module ProjectJson
 
 
 
+  # A track as a member hears it: their own mix over the shared one, which
+  # stays in sharedMix so the interface can go back to it.
+  def own_mix(track_json, mix)
+    shared = track_json.slice(*TrackMix::ATTRIBUTES.map(&:to_sym))
+    track_json.merge(mix.apply_to(shared), sharedMix: shared)
+  end
+
   def share(share)
-    { id: share.id, userId: share.user_id, email: share.user.email, name: share.user.display_name }
+    { id: share.id, userId: share.user_id, email: share.user.email, name: share.user.display_name, role: share.role }
   end
 
   private

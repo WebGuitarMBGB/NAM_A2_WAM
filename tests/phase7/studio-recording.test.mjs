@@ -11,6 +11,7 @@ import {StudioPlayer} from '../../examples/wam/projects/StudioPlayer.js';
 import {StudioRecording} from '../../examples/wam/projects/recording/StudioRecording.js';
 import {presetValue, trackChanges} from '../../examples/wam/projects/ProjectsModel.js';
 import {mixSources} from '../../examples/wam/projects/StudioMixExporter.js';
+import {ownerWorkspace} from './owner-workspace.mjs';
 
 const metadata = {sampleRate: 8000, startProjectFrame: 0, compensationFrames: 0, capturedFrames: 4};
 function queue(capacity = 2048, startFrame = 0, maxFrames = 10000) {
@@ -114,14 +115,14 @@ test('DI tap connects the selected raw channel before trim and releases only its
 });
 test('monitoring copies an unsaved current Tone independently and does not arm automatically', async()=>{
   const recording=Object.create(StudioRecording.prototype),state={version:2,a:{entries:[{gain:.4}]}},track={id:1,origin:'personal',instrument:'guitar',audio:null};
-  const w={owned:true,selectedId:1,project:{tracks:[track]},get selectedTrack(){return this.project.tracks[0];},setTracks(tracks){this.project.tracks=tracks;}};
+  const w=ownerWorkspace({owned:true,selectedId:1,project:{tracks:[track]},get selectedTrack(){return this.project.tracks[0];},setTracks(tracks){this.project.tracks=tracks;}});
   recording.workspace=w;recording.pending=new Map();recording.context={resume:async()=>{}};recording.rack={getState:async()=>state};recording.enableLive=async()=>{};recording.render=()=>{};
   await recording.monitor();const copy=w.selectedTrack.presetSnapshot;assert.notEqual(copy,state);assert.equal(recording.armedId,undefined);assert.equal(w.selectedTrack.inputMonitoring,true);
   state.a.entries[0].gain=.9;assert.equal(copy.a.entries[0].gain,.4);
 });
 test('replacement is eligible on personal audio, while accompaniment, shared and excess pending tracks remain blocked',()=>{
   const r=Object.create(StudioRecording.prototype);r.pending=new Map();const track={id:1,origin:'personal',instrument:'guitar'};
-  r.workspace={owned:true,selectedTrack:track};assert.equal(r.eligible,true);
+  r.workspace=ownerWorkspace({owned:true,selectedTrack:track});assert.equal(r.eligible,true);
   track.audio={url:'/old.wav'};assert.equal(r.eligible,true);delete track.audio;
   track.origin='stem';assert.equal(r.eligible,false);track.origin='personal';
   r.workspace.owned=false;assert.equal(r.eligible,false);r.workspace.owned=true;
@@ -179,7 +180,7 @@ test('explicit monitoring survives Play, mix refresh, Pause and Record; switchin
 });
 
 test('a completed stopped separation no longer blocks an empty guitar track, active separation still does',()=>{
-  const r=Object.create(StudioRecording.prototype);r.pending=new Map();r.workspace={owned:true,selectedTrack:{id:1,origin:'personal',instrument:'guitar'},separation:{busy:false,result:{engine:{complete:true,availableFrames:44100}}}};
+  const r=Object.create(StudioRecording.prototype);r.pending=new Map();r.workspace=ownerWorkspace({owned:true,selectedTrack:{id:1,origin:'personal',instrument:'guitar'},separation:{busy:false,result:{engine:{complete:true,availableFrames:44100}}}});
   assert.equal(r.eligible,true);r.workspace.separation.busy=true;assert.equal(r.eligible,false);
   r.workspace.separation.busy=false;r.workspace.separation.result.engine.complete=false;assert.equal(r.eligible,false);
 });
@@ -189,8 +190,8 @@ test('arming promotes stopped instruments before enabling monitoring, but fails 
   Object.defineProperty(globalThis,'crossOriginIsolated',{configurable:true,value:true});
   try {
     const r=Object.create(StudioRecording.prototype),calls=[];r.pending=new Map();r.source={liveInput:{}};
-    r.workspace={owned:true,selectedId:1,project:{id:2},selectedTrack:{id:1,origin:'personal',instrument:'guitar'},separation:{result:{engine:{complete:true}}},
-      async prepareRecordingBacking(){calls.push('publish');this.separation.result=null;}};
+    r.workspace=ownerWorkspace({owned:true,selectedId:1,project:{id:2},selectedTrack:{id:1,origin:'personal',instrument:'guitar'},separation:{result:{engine:{complete:true}}},
+      async prepareRecordingBacking(){calls.push('publish');this.separation.result=null;}});
     r.prepareInput=async()=>calls.push('input-only');await r.arm();assert.deepEqual(calls,['publish','input-only']);assert.equal(r.armedId,1);
     r.armedId=null;r.workspace.separation.result={engine:{complete:true}};r.workspace.prepareRecordingBacking=async()=>{throw Error('disk quota');};calls.length=0;
     await assert.rejects(()=>r.arm(),/disk quota/);assert.deepEqual(calls,[]);assert.equal(r.armedId,null);assert.ok(r.workspace.separation.result);

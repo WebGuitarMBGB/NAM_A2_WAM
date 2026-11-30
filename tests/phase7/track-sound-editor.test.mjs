@@ -6,6 +6,7 @@ import {ProjectsWorkspace} from '../../examples/wam/projects/ProjectsWorkspace.j
 import PresetsPanel from '../../examples/wam/account/PresetsPanel.js';
 import {TrackTones} from '../../examples/wam/projects/TrackTones.js';
 import {StudioHistory,editCommand} from '../../examples/wam/projects/StudioHistory.js';
+import {ownerWorkspace} from './owner-workspace.mjs';
 const state=gain=>({version:2,a:{entries:[{id:'gain',kind:'effect',state:{gain}}]},sourceTrim:{live:0,file:-18}});
 const clone=value=>structuredClone(value);
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
@@ -13,10 +14,10 @@ class Node{constructor(){this.edges=[];this.gain={value:1,setValueAtTime(value){
 function setup({reusable=false,failSave=false}={}){
   const events=[],library=state(2),originalTone=state(.5),buffer={identity:'one decoded DI'},player=Object.assign(new EventTarget(),{playing:false,loop:{enabled:false,start:1,end:2},duration:3,ready:true,channels:new Map([[1,{buffer}]]),pause(){this.playing=false;},async play(){this.playing=true;},setLoop(loop){this.loop={...this.loop,...loop};}});
   const track={id:1,name:'Solo',origin:'personal',instrument:'guitar',volume:80,pan:0,presetSnapshot:clone(library),snapshotId:'captured',audio:{url:'/dry.wav'},recording:{capturePresetSnapshot:clone(library)}};
-  const w={owned:true,selectedId:1,project:{id:4,name:'Rock song',tracks:[track]},saved:{tracks:[clone(track)]},accountLoadEpoch:1,recording:{pending:new Map()},player,report:(text,error)=>events.push({text,error}),
+  const w=ownerWorkspace({owned:true,selectedId:1,project:{id:4,name:'Rock song',tracks:[track]},saved:{tracks:[clone(track)]},accountLoadEpoch:1,recording:{pending:new Map()},player,report:(text,error)=>events.push({text,error}),
     updateTrack(id,fields){this.project.tracks=this.project.tracks.map(t=>t.id===id?{...t,...fields}:t);events.push({update:clone(fields)});},
     async save(){if(!await this.prepareSoundSave())return false;events.push({save:true});if(failSave)return false;this.saved=clone(this.project);try{await this.completeSoundSave();return true;}catch(error){this.report(error.message,true);return false;}},
-    tones:{resolvePreset:async()=>clone(library),setOverride(id,insert){events.push({override:insert});}}};
+    tones:{resolvePreset:async()=>clone(library),setOverride(id,insert){events.push({override:insert});}}});
   const rack={a:{input:new Node()},output:new Node(),value:clone(originalTone),async getState(){return clone(this.value);}};
   const source={trimDb:{live:0},holds:0,suspendMonitoring(){this.holds++;return()=>this.holds--;}};
   const panel={externalEditor:null,activeId:9,modified:true,baseline:'original-global-preset',setExternalEditor(e){this.externalEditor=e;},render(){},scheduleCheck(){},scheduleDraft(){},

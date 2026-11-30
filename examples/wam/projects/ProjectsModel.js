@@ -36,19 +36,38 @@ export const projectTrackCount = project => project.tracks ? timelineTracks(proj
 
 export const projectOptionLabel = (project) => `${project.name} · ${plural(projectTrackCount(project), 'track')}`;
 
+// The user's role in a project: from the server's permissions, or owner /
+// viewer for payloads that predate roles.
+export const projectRole = (project) => project?.permissions?.role ?? (project?.owned ? 'owner' : 'viewer');
+const ROLE_META = {
+  viewer: 'Viewer: you listen and save your own mix. Nobody else hears it.',
+  contributor: 'Contributor: you add tracks and change the ones you added.',
+  editor: 'Editor: you add, change and reorder every track. The owner keeps the name, tempo and sharing.',
+};
+
 // What the header says about the open project.
 export function describeProject(project, {dirty = false, previewTracks = null} = {}) {
   if (!project) return null;
-  const tracks = projectTrackCount(project);
+  const tracks = projectTrackCount(project), role = projectRole(project);
   return {
     kicker: previewTracks ? `Project · ${plural(previewTracks.length, 'track')} · unsaved instruments` : [project.owned ? 'Project' : `Shared by ${project.owner?.name || 'another user'}`, plural(tracks, 'track'),
       project.owned && shareSummary(project.shares)].filter(Boolean).join(' · '),
-    meta: previewTracks ? 'Listen and remix the separated instruments here. Save project to keep their audio. The original remains available for a new separation.' : project.owned
-      ? ''
-      : 'Read-only: you can listen and try a mix, but changes are not saved.',
-    saveState: previewTracks ? 'Unsaved instruments' : !project.owned ? 'Read-only' : dirty ? 'Unsaved changes' : 'Saved',
+    meta: previewTracks ? 'Listen and remix the separated instruments here. Save project to keep their audio. The original remains available for a new separation.' : ROLE_META[role] ?? '',
+    saveState: previewTracks ? 'Unsaved instruments' : dirty ? 'Unsaved changes' : role === 'viewer' ? 'Read-only' : 'Saved',
   };
 }
+
+// Roles of the people a project is shared with (docs/PROJECT_SHARING.md).
+export const SHARE_ROLES = [
+  {id: 'viewer', label: 'Viewer', help: 'Listens, with their own mix'},
+  {id: 'contributor', label: 'Contributor', help: 'Adds tracks and changes only theirs'},
+  {id: 'editor', label: 'Editor', help: 'Adds tracks and changes every track'},
+];
+// Who sees the tracks contributors add: everyone, or the owner and editors only.
+export const CONTRIBUTIONS_VISIBILITIES = [
+  {id: 'everyone', label: 'Everyone with access'},
+  {id: 'owner', label: 'Only me and editors'},
+];
 
 // "Shared with Ana" / "Shared with 3 people"; '' when not shared.
 export function shareSummary(shares = []) {
@@ -63,6 +82,8 @@ export function initials(name = '') {
 }
 
 // Track fields edited locally and sent by "Save project".
+// What a member sets in their own mix of a track they cannot edit.
+export const MIX_FIELDS = ['volume', 'pan', 'mute', 'solo'];
 export const TRACK_FIELDS = ['name', 'instrument', 'presetId', 'factoryPreset', 'volume', 'pan', 'mute', 'solo', 'inputMonitoring', 'presetSnapshot', 'snapshotId'];
 export const PRESET_INSTRUMENTS = ['guitar', 'bass'];
 export const usesPreset = (instrument) => PRESET_INSTRUMENTS.includes(instrument);

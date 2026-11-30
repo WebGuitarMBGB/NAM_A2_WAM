@@ -7,9 +7,11 @@ const el = (tag, fields={}) => Object.assign(document.createElement(tag), fields
 export function importDestinationFields({project, name='', id}) {
   const root=el('fieldset',{className:'studio-import-destination'});
   const destination=el('select',{id:`${id}-destination`});
-  if(project?.owned) destination.append(el('option',{value:String(project.id),textContent:`Add to ${project.name}`}));
+  // The open project, when the user's role adds tracks to it.
+  const addable=Boolean(project?.permissions?.addTracks??project?.owned);
+  if(addable) destination.append(el('option',{value:String(project.id),textContent:`Add to ${project.name}`}));
   destination.append(el('option',{value:'new',textContent:'New project'}));
-  destination.value=project?.owned?String(project.id):'new';
+  destination.value=addable?String(project.id):'new';
   const projectName=el('input',{id:`${id}-project-name`,value:name,maxLength:120});
   const nameLabel=el('label',{textContent:'Project name'});nameLabel.append(projectName);
   const label=el('label',{textContent:'Destination project'});label.append(destination);

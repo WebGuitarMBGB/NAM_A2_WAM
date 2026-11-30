@@ -1,5 +1,7 @@
 # Tracks of a project. Create and update accept JSON, or multipart when an
-# audio file is sent (field "audio"). Only the project owner writes.
+# audio file is sent (field "audio"). Who writes depends on the role
+# (docs/PROJECT_SHARING.md): members who add tracks create them, and each
+# track is changed by the members who may edit it.
 class Api::Projects::TracksController < Api::BaseController
   include ProjectAccess
 
@@ -15,7 +17,8 @@ class Api::Projects::TracksController < Api::BaseController
     unless %w[personal original].include?(attributes.fetch(:origin, "personal"))
       return render json: { error: "origin must be personal or original" }, status: :unprocessable_content
     end
-    track = owned_project.tracks.new(position: next_position, creator: current_user, **attributes)
+    project = require_permission!(:add_tracks?, "Your role cannot add tracks to this project")
+    track = project.tracks.new(position: next_position, creator: current_user, **attributes)
     track.audio.attach(json_body["audio"]) if uploaded_audio?
     track.save!
     render json: ProjectJson.track(track), status: :created
@@ -55,7 +58,8 @@ class Api::Projects::TracksController < Api::BaseController
       unless replacement && row.updated_at.iso8601(3) == json_body["expectedUpdatedAt"].to_s && !row.recording_revisions.exists?(token: metadata["sessionId"])
         return render json: { error: "Track changed or already contains audio. Reopen the project." }, status: :conflict
       end
-      if Separation.storage_bytes(Project.where(id: row.project_id)) + file.size > Separation::PROJECT_QUOTA || Separation.storage_bytes(current_user.projects) + file.size > Separation::USER_QUOTA
+      # Every track of a project counts toward its owner's storage.
+      if Separation.storage_bytes(Project.where(id: row.project_id)) + file.size > Separation::PROJECT_QUOTA || Separation.storage_bytes(row.project.user.projects) + file.size > Separation::USER_QUOTA
         return render json: { error: "Audio storage quota exceeded" }, status: :unprocessable_content
       end
       # Upload first: failures leave the current audio, sound and revision intact.
@@ -91,7 +95,7 @@ class Api::Projects::TracksController < Api::BaseController
       end
       revision = row.recording_revisions.find_by(token: token)
       return render json: {error: "This take is outside the two-version recovery history."}, status: :conflict unless revision
-      if revision.state["preset_id"].present? && !current_user.presets.exists?(id: revision.state["preset_id"])
+      if revision.state["preset_id"].present? && !Preset.where(user_id: [ row.project.user_id, row.creator_id ]).exists?(id: revision.state["preset_id"])
         return render json: {error: "The original library preset no longer exists; the current take is unchanged."}, status: :conflict
       end
       blob = revision.audio.blob if revision.audio.attached?
@@ -165,18 +169,19 @@ class Api::Projects::TracksController < Api::BaseController
   # of the project, in their new timeline order.
   def reorder
     ids = Array(json_body["ids"]).map(&:to_i)
-    tracks = owned_project.tracks.to_a
+    project = require_permission!(:reorder_tracks?, "Your role cannot reorder the tracks of this project")
+    tracks = project.tracks.to_a
     unless ids.sort == tracks.map(&:id).sort
       return render json: { error: "ids must list every track of the project once" }, status: :unprocessable_content
     end
 
     Track.transaction { ids.each_with_index { |id, position| tracks.find { |t| t.id == id }.update!(position:) } }
-    render json: ProjectJson.full(owned_project.reload, current_user)
+    render json: ProjectJson.full(project.reload, current_user)
   end
 
   private
     def track
-      @track ||= owned_project.tracks.find(params[:id])
+      @track ||= editable_track(params[:id])
     end
 
     def track_attributes
@@ -188,6 +193,6 @@ class Api::Projects::TracksController < Api::BaseController
     end
 
     def next_position
-      (owned_project.tracks.maximum(:position) || -1) + 1
+      (visible_project.tracks.maximum(:position) || -1) + 1
     end
 end

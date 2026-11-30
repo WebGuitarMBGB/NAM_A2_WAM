@@ -43,7 +43,7 @@ export class StudioRecording {
   get eligible() { return this.canArm(this.workspace.selectedTrack); }
   canArm(track) {
     const w = this.workspace;
-    return w.owned && track && track.origin === 'personal' && !track.removedAt && usesTrackPreset(track)
+    return w.canEditTrack(track) && track.origin === 'personal' && !track.removedAt && usesTrackPreset(track)
       && (this.pending.has(track.id)||this.pending.size < 2) && !w.history?.busy && !w.saving && !w.separation?.busy && (!w.separation?.result || w.separation.result.engine.complete);
   }
   // Take selector of a track row: 0 = Original, otherwise the new take (or loop take number).
@@ -323,12 +323,12 @@ export class StudioRecording {
       }
     }
     // Only while something is happening: a take, an armed track, or takes waiting for Save.
-    const showContext=w.owned&&(this.busy||armedTrack||this.pending.size);
+    const showContext=w.canAddTracks&&(this.busy||armedTrack||this.pending.size);
     if($('recordStatusBar'))$('recordStatusBar').hidden=!showContext;
     if($('recordTrackName')){$('recordTrackName').textContent=armedTrack?.name??(usesTrackPreset(track??{})?track.name:'Recording');$('recordTrackName').title=$('recordTrackName').textContent;}
     if($('recordSettingsTrack'))$('recordSettingsTrack').textContent=track?`Selected track: ${track.name}`:'Select a personal guitar or bass track.';
     $('recordCurrentTone').disabled=!eligible||this.busy;
-    $('projectRecord').hidden=!w.owned;
+    $('projectRecord').hidden=!w.canAddTracks;
     $('projectRecord').disabled=this.busy?!this.stoppable:!recordable;
     $('projectRecord').setAttribute('aria-pressed',String(['counting','recording'].includes(this.state)));
     const ab=w.player.loop,rangeLabel=ab&&ab.end-ab.start>=.05?(ab.enabled?'A/B loop · multiple takes':'A/B punch · playback continues after B'):'Free recording · click Record again to stop';

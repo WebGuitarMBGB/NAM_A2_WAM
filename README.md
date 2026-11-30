@@ -23,6 +23,7 @@ see the [Rails guide](web/README.md).
 | Play, Studio and routing | [Host](examples/wam/main.js), [audio routing contract](docs/audio-routing.md), [Play Along](examples/wam/backing-track-player/README.md) |
 | Recording and Undo/Redo | [Studio recording contract](RECORD_TRACKS_SPECIFICATION.md), [capture sources](examples/wam/projects/recording/) |
 | Processed mix export | [Export contract](docs/PROCESSED_MIX_EXPORT.md) |
+| Project sharing and roles | [Sharing contract](docs/PROJECT_SHARING.md) |
 | Separation and tempo experiments | [Separation lab](examples/wam/source-separation/README.md), [tempo bench](examples/wam/projects/tempo/README.md) |
 | NAM, Cabinet and bundled effects | [DSP and WAM sources](src/), [WAM integration](examples/wam/wamPlugins/HOW_TO_ADD_WAM_PLUGINS.md) |
 | Factory assets and TONE3000 | [Maintainer guide](docs/FACTORY_LIBRARY.md), [TONE3000 configuration](examples/wam/config.js) |

@@ -28,7 +28,7 @@ import {separationSources} from './StudioSeparation.js';
 import {ProjectTimeline} from './ProjectTimeline.js';
 import {BPM_RANGE, INSTRUMENTS, barBeat, clampBpm, defaultTrackName, describeProject, formatClock, projectTrackCount, timelineTracks,
   initials, instrumentLabel, originLabel, liveTrackId, loopAround, loopFromBars, loopLabel, loopToBars, moveTrack, rememberLoop, rememberedLoop, nameFromFile, orderChanged, shareSummary, plural, presetValue, timelineLength, toggleMonitoring,
-  tempoLabel, trackChanges, twoDigits, usesPreset, usesTrackPreset, withInstrument, defaultPresetFields} from './ProjectsModel.js';
+  tempoLabel, trackChanges, twoDigits, MIX_FIELDS, usesPreset, usesTrackPreset, withInstrument, defaultPresetFields, SHARE_ROLES, CONTRIBUTIONS_VISIBILITIES} from './ProjectsModel.js';
 
 const LAST_PROJECT_KEY = 'nam-a2-wam.project';
 const LINKED_PROJECT_KEY = 'nam-a2-wam.linked-project'; // from a share email, until signed in
@@ -127,7 +127,7 @@ export class ProjectsWorkspace extends EventTarget {
     this.$('projectShare').onclick = () => this.shareDialog();
     this.$('projectLeave').onclick = () => this.leave();
     this.$('projectDelete').onclick = () => void this.deleteProject();
-    this.$('projectResetMix').onclick = () => this.setTracks(structuredClone(this.saved.tracks));
+    this.$('projectResetMix').onclick = () => void this.backToSharedMix();
     this.$('projectAddTrack').onclick = () => this.addTrackDialog();
     this.$('projectEmptyAddTrack').onclick = () => this.addTrackDialog();
     this.$('projectEmptyImport').onclick = () => this.importAudioDialog();
@@ -218,15 +218,43 @@ export class ProjectsWorkspace extends EventTarget {
   get available() { return Boolean(this.api?.available && this.account); }
   get signedIn() { return Boolean(this.account?.signedIn); }
   get owned() { return Boolean(this.project?.owned); }
+  // What the user may do in the open project, from their role
+  // (docs/PROJECT_SHARING.md). Project settings, sharing, separation and
+  // export stay with the owner (owned).
+  get permissions() { const owned = this.owned; return this.project?.permissions ?? {role: owned ? 'owner' : 'viewer', editProject: owned, addTracks: owned, editAllTracks: owned}; }
+  get canAddTracks() { return Boolean(this.project && this.permissions.addTracks); }
+  get canReorder() { return Boolean(this.project && this.permissions.editAllTracks); }
+  canEditTrack(track) {
+    const {editAllTracks, addTracks} = this.permissions;
+    return Boolean(track && this.project && (editAllTracks || (addTracks && track.creatorId != null && track.creatorId === this.account?.user?.id)));
+  }
+  // Unsaved track edits: savable on tracks the user may edit; ownMix, the mix
+  // of a track they cannot edit, saved for them only; local, what stays a try
+  // there (input monitoring).
+  trackEdits(saved = this.saved?.tracks, tracks = this.project?.tracks ?? []) {
+    const savable = [], ownMix = [], local = [];
+    for (const edit of trackChanges(saved, tracks)) {
+      if (this.canEditTrack(tracks.find((track) => track.id === edit.id))) { savable.push(edit); continue; }
+      const mix = Object.fromEntries(Object.entries(edit.changes).filter(([key]) => MIX_FIELDS.includes(key)));
+      const rest = Object.fromEntries(Object.entries(edit.changes).filter(([key]) => !MIX_FIELDS.includes(key)));
+      if (Object.keys(mix).length) ownMix.push({id: edit.id, changes: mix});
+      if (Object.keys(rest).length) local.push({id: edit.id, changes: rest});
+    }
+    return {savable, ownMix, local};
+  }
+  // A track the user hears with their own mix, saved or not.
+  hasOwnMix(track) {
+    return Boolean(track && !this.canEditTrack(track) && (track.sharedMix || this.trackEdits().ownMix.some((edit) => edit.id === track.id)));
+  }
   get displayTracks() { return this.separation?.viewTracks ?? timelineTracks(this.project); }
   get pendingSeparation() { return Boolean(this.owned && this.separation?.result?.engine.complete && this.separation.result.engine.availableFrames); }
   get selectedTrack() { return this.displayTracks.find((track) => track.id === this.selectedId) ?? null; }
 
-  // Unsaved edits of an owned project.
+  // Unsaved edits the user may save (a viewer saves their own mix).
   get dirty() {
-    if (!this.owned || !this.saved) return false;
+    if (!this.project || !this.saved) return false;
     return Boolean(this.recording?.pending.size || this.recording?.loopReview) || Boolean(this.hasPendingSoundExport?.()) || this.project.name !== this.saved.name || this.project.bpm !== this.saved.bpm || this.project.bpmSource !== this.saved.bpmSource || signatureOf(this.project.timeSignature) !== signatureOf(this.saved.timeSignature)
-      || orderChanged(this.saved.tracks, this.project.tracks) || trackChanges(this.saved.tracks, this.project.tracks).length > 0;
+      || (this.canReorder && orderChanged(this.saved.tracks, this.project.tracks)) || this.trackEdits().savable.length > 0 || this.trackEdits().ownMix.length > 0;
   }
 
   async load() {
@@ -371,6 +399,36 @@ export class ProjectsWorkspace extends EventTarget {
     this.dispatchEvent(new CustomEvent('tracks', {detail: {tracks}}));
   }
 
+  // Back to the shared mix on every track the user cannot edit: their saved
+  // own mixes are deleted at once, unsaved ones dropped. Edits of their own
+  // tracks stay.
+  async backToSharedMix() {
+    if (this.saving || !this.project) return;
+    const project = this.project, epoch = this.accountLoadEpoch;
+    const shared = new Map(), saved = new Map(this.saved.tracks.map((track) => [track.id, track]));
+    this.saving = true; this.render();
+    try {
+      for (const track of project.tracks.filter((entry) => entry.sharedMix && !this.canEditTrack(entry))) {
+        const reset = await this.api.resetTrackMix(project.id, track.id);
+        if (this.project !== project || this.accountLoadEpoch !== epoch) return;
+        shared.set(track.id, reset);
+      }
+      const values = (track) => {
+        const source = shared.get(track.id) ?? saved.get(track.id) ?? track;
+        return Object.fromEntries(MIX_FIELDS.map((key) => [key, source[key]]));
+      };
+      const reset = (track) => (this.canEditTrack(track) ? track : {...track, ...values(track), sharedMix: undefined});
+      this.saved.tracks = this.saved.tracks.map(reset);
+      this.saving = false;
+      this.setTracks(project.tracks.map(reset), {label: null});
+      this.report('Back to the shared mix');
+    } catch (error) {
+      if (this.project === project) this.report(`Mix not reset: ${error.message}`, true);
+    } finally {
+      if (this.project === project && this.accountLoadEpoch === epoch) { this.saving = false; this.render(); }
+    }
+  }
+
   // The Studio displays the separation's copies of the track list
   // (displayTracks): refresh them whenever project.tracks is replaced, or the
   // player is handed stale tracks (e.g. a saved take's revoked blob: URL).
@@ -408,17 +466,25 @@ export class ProjectsWorkspace extends EventTarget {
     try {
       const {project, saved} = this;
       await this.recording?.save();
-      if (project.name !== saved.name || project.bpm !== saved.bpm || project.bpmSource !== saved.bpmSource || signatureOf(project.timeSignature) !== signatureOf(saved.timeSignature)) {
+      if (this.owned && (project.name !== saved.name || project.bpm !== saved.bpm || project.bpmSource !== saved.bpmSource || signatureOf(project.timeSignature) !== signatureOf(saved.timeSignature))) {
         Object.assign(saved, await this.api.updateProject(project.id, {name: project.name, bpm: project.bpm, bpmSource: project.bpmSource ?? 'user', timeSignature: signatureOf(project.timeSignature)}), {tracks: saved.tracks});
       }
-      if (orderChanged(saved.tracks, project.tracks)) {
+      if (this.canReorder && orderChanged(saved.tracks, project.tracks)) {
         await this.api.reorderTracks(project.id, project.tracks.map((track) => track.id));
         saved.tracks = moveAll(saved.tracks, project.tracks);
       }
-      for (const {id, changes} of trackChanges(saved.tracks, project.tracks)) {
+      const edits = this.trackEdits(saved.tracks, project.tracks);
+      for (const {id, changes} of edits.savable) {
         const track = await this.api.updateTrack(project.id, id, changes);
         saved.tracks = saved.tracks.map((entry) => (entry.id === id ? track : entry));
       }
+      // Own mixes come back with the shared values (sharedMix) to return to.
+      for (const {id, changes} of edits.ownMix) {
+        const track = await this.api.setTrackMix(project.id, id, changes);
+        saved.tracks = saved.tracks.map((entry) => (entry.id === id ? track : entry));
+        project.tracks = project.tracks.map((entry) => (entry.id === id ? {...entry, sharedMix: track.sharedMix} : entry));
+      }
+      if (edits.ownMix.length) this.syncSeparationTracks();
       if (this.pendingSeparation) {
         const c = this.separation, result = c.result;
         const full = await this.persistence.save(result, c.models.find(model => model.id === result.modelId), c.effectiveBackend ?? c.backend,
@@ -433,7 +499,7 @@ export class ProjectsWorkspace extends EventTarget {
       try { await this.completeSoundSave?.(); }
       catch(error) { error.projectAudioSaved=true;throw error; }
       if(this.project===savingProject&&this.accountLoadEpoch===savingEpoch&&this.recording?.loopReview===savingReview)savingReview?.close();
-      this.report('Project and audio saved');success=true;
+      this.report(this.canAddTracks ? 'Project and audio saved' : 'Your mix saved');success=true;
     } catch (error) {
       if(!error.projectAudioSaved)this.separation?.setStatus(`Save interrupted: ${error.message}. Instruments remain in RAM; use Save project to retry.`);
       this.report(`${error.projectAudioSaved?'Project and audio saved; reusable preset not created yet. Retry Save project':'Project not saved'}: ${error.message}`, true);
@@ -569,17 +635,17 @@ export class ProjectsWorkspace extends EventTarget {
   async deleteTrack(id, {confirm = confirmDialog} = {}) {
     const project = this.project, epoch = this.accountLoadEpoch;
     const track = timelineTracks(project).find(entry => entry.id === id);
-    if (!this.owned || this.saving || this.recording?.busy || this.separation?.busy || this.separation?.result || !track) return;
+    if (!this.canEditTrack(track) || this.saving || this.recording?.busy || this.separation?.busy || this.separation?.result) return;
     const confirmed = await confirm({title: 'Delete track?', confirmLabel: 'Delete',
       message: this.recording?.pending.has(id)
         ? `Remove “${track.name}” from the timeline and mix? Its unsaved take stays in RAM while retained by Undo history (the last two audio operations).`
         : `Remove “${track.name}” from the timeline and mix? Its audio is kept in history. You can restore it from Options.`});
-    if (!confirmed || this.project !== project || this.accountLoadEpoch !== epoch || !this.owned || this.saving || this.recording?.busy || this.separation?.busy || this.separation?.result || !timelineTracks(project).some(entry=>entry.id===id)) return;
+    if (!confirmed || this.project !== project || this.accountLoadEpoch !== epoch || !this.canEditTrack(track) || this.saving || this.recording?.busy || this.separation?.busy || this.separation?.result || !timelineTracks(project).some(entry=>entry.id===id)) return;
     if (await this.mutateTrackVisibility(id, false)) this.rememberVisibility(id, false, `Delete ${track.name}`, Boolean(track.audio));
   }
 
   async restoreTrack(id) {
-    if (!this.owned || this.saving || this.recording?.busy || this.separation?.busy || this.separation?.result || !this.project?.tracks.some(track => track.id === id && track.removedAt)) return;
+    if (!this.canEditTrack(this.project?.tracks.find(track => track.id === id && track.removedAt)) || this.saving || this.recording?.busy || this.separation?.busy || this.separation?.result) return;
     const track = this.project.tracks.find(track => track.id === id);
     if (await this.mutateTrackVisibility(id, true)) this.rememberVisibility(id, true, `Restore ${track.name}`, Boolean(track.audio));
   }
@@ -613,8 +679,8 @@ export class ProjectsWorkspace extends EventTarget {
   renderRemovedTracks() {
     const container = this.$('studioRemovedTracks');
     if (!container) return;
-    const tracks = this.project?.tracks.filter(track => track.removedAt) ?? [];
-    container.hidden = !this.owned || !tracks.length;
+    const tracks = this.project?.tracks.filter(track => track.removedAt && this.canEditTrack(track)) ?? [];
+    container.hidden = !tracks.length;
     const select = this.$('studioRemovedTrack'), selected = select.value;
     select.replaceChildren(...tracks.map(track => element('option', {value: String(track.id), textContent: track.name})));
     if (tracks.some(track => String(track.id) === selected)) select.value = selected;
@@ -656,11 +722,11 @@ export class ProjectsWorkspace extends EventTarget {
   }
 
   get historyBlocked() {
-    return !this.owned || Boolean(this.saving || this.recording?.busy || this.history?.busy || this.separation?.busy || this.separation?.result);
+    return !this.canAddTracks || Boolean(this.saving || this.recording?.busy || this.history?.busy || this.separation?.busy || this.separation?.result);
   }
 
   historyState() {
-    return this.history && this.project && this.owned ? editState(this.project, this.player?.loop) : null;
+    return this.history && this.project && this.canAddTracks ? editState(this.project, this.player?.loop) : null;
   }
 
   rememberEdit(before, label) {
@@ -713,7 +779,7 @@ export class ProjectsWorkspace extends EventTarget {
       const label = redo ? this.history.redoLabel : this.history.undoLabel;
       const name = redo ? 'Redo' : 'Undo';
       const shortcut = this.isMac ? (redo ? '⌘⇧Z' : '⌘Z') : (redo ? 'Ctrl+Shift+Z / Ctrl+Y' : 'Ctrl+Z');
-      button.hidden = !this.owned;
+      button.hidden = !this.canAddTracks;
       button.disabled = this.historyBlocked || !label;
       button.setAttribute('aria-label', label ? `${name}: ${label}` : name);
       button.setAttribute('title', `${name}${label ? `: ${label}` : ''} (${shortcut})${this.separation?.result ? ' · Save project after separation to edit project history.' : ''}`);
@@ -873,7 +939,7 @@ export class ProjectsWorkspace extends EventTarget {
   }
 
   async addTrackDialog() {
-    if (!this.owned || this.saving) return;
+    if (!this.canAddTracks || this.saving) return;
     if (this.separation?.busy) { this.report('Stop separation before adding a track. Its partial instruments will be kept.', true); return; }
     const projectId = this.project.id, epoch = this.accountLoadEpoch;
     const values = await trackDialog({eyebrow: this.project.name, defaultName: (instrument) => defaultTrackName(instrument, this.project.tracks)});
@@ -888,12 +954,13 @@ export class ProjectsWorkspace extends EventTarget {
 
   async editTrackDialog(id) {
     const track = this.project.tracks.find((entry) => entry.id === id);
-    if (!track || !this.owned) return;
+    if (!this.canEditTrack(track)) return;
     const values = await editTrackDialog({track, eyebrow: this.project.name});
     if (values) this.setTracks(this.project.tracks.map((entry) => (entry.id === id ? withInstrument({...entry, name: values.name}, values.instrument) : entry)), {label: `Edit ${track.name}`});
   }
 
-  // Read-only shares, saved at once: add by account email, remove per person.
+  // Shares with a role, saved at once: add by account email, change the role
+  // or remove per person, and choose who sees the contributors' tracks.
   async shareDialog() {
     if (!this.owned) return;
     const {project} = this;
@@ -902,8 +969,9 @@ export class ProjectsWorkspace extends EventTarget {
     const form = element('form', {className: 'share-add'});
     const email = element('input', {id: `${id}-email`, type: 'email', required: true, placeholder: 'name@example.com', autocomplete: 'off'});
     const submit = button('Share', {type: 'submit', primary: true});
+    const newRole = roleSelect(`${id}-role`, 'viewer', 'Role of the person you share with');
     const row = element('div', {className: 'share-add-row'});
-    row.append(email, submit);
+    row.append(email, newRole.wrapper, submit);
     const error = element('p', {className: 'share-error', role: 'alert', hidden: true});
     form.append(element('label', {htmlFor: email.id, textContent: 'Email of their account'}), row, error);
     const heading = element('h3', {className: 'share-list-title'});
@@ -925,9 +993,18 @@ export class ProjectsWorkspace extends EventTarget {
         const text = element('span', {className: 'share-person-text'});
         text.append(element('strong', {textContent: who}));
         if (who !== share.email) text.append(element('small', {textContent: share.email}));
-        const role = document.createElement('tl-badge');
-        role.setAttribute('variant', 'eyebrow');
-        role.textContent = 'Read-only';
+        const role = roleSelect(`${id}-role-${share.id}`, share.role ?? 'viewer', `Role of ${who}`);
+        role.select.onchange = async () => {
+          const value = role.select.value;
+          role.select.disabled = true;
+          try {
+            Object.assign(share, await this.api.updateShare(project.id, share.id, value));
+            this.report(`${who} is now ${SHARE_ROLES.find((entry) => entry.id === share.role)?.label.toLowerCase()} of “${project.name}”`);
+          } catch (failure) {
+            role.select.value = share.role ?? 'viewer';
+            this.report(`Role not changed: ${failure.message}`, true);
+          } finally { role.select.disabled = false; }
+        };
         const remove = document.createElement('tl-icon-button');
         Object.entries({icon: 'close', size: 'sm', variant: 'ghost', 'aria-label': `Stop sharing with ${who}`, title: 'Stop sharing'})
           .forEach(([key, value]) => remove.setAttribute(key, value));
@@ -943,7 +1020,7 @@ export class ProjectsWorkspace extends EventTarget {
             this.report(`Access not removed: ${failure.message}`, true);
           }
         };
-        item.append(element('span', {className: 'share-avatar', textContent: initials(who), ariaHidden: 'true'}), text, role, remove);
+        item.append(element('span', {className: 'share-avatar', textContent: initials(who), ariaHidden: 'true'}), text, role.wrapper, remove);
         return item;
       }));
     };
@@ -952,7 +1029,7 @@ export class ProjectsWorkspace extends EventTarget {
       error.hidden = true;
       submit.disabled = true;
       try {
-        const share = await this.api.shareProject(project.id, email.value.trim());
+        const share = await this.api.shareProject(project.id, email.value.trim(), newRole.select.value);
         project.shares = [...project.shares, share];
         this.report(`“${project.name}” shared with ${share.name || share.email}`);
         email.value = '';
@@ -965,8 +1042,35 @@ export class ProjectsWorkspace extends EventTarget {
         email.focus();
       }
     };
-    body.append(element('p', {textContent: 'People you share with can open this project, play it and try their own mix, but cannot change it.'}),
-      form, heading, list, empty, actionsRow(done));
+    const visibility = element('select', {id: `${id}-visibility`});
+    visibility.append(...CONTRIBUTIONS_VISIBILITIES.map(({id: value, label}) => new Option(label, value)));
+    visibility.value = project.contributionsVisibility ?? 'everyone';
+    const visibilitySkin = document.createElement('tl-select');
+    visibilitySkin.append(visibility);
+    visibility.onchange = async () => {
+      const value = visibility.value;
+      visibility.disabled = true;
+      try {
+        const updated = await this.api.updateProject(project.id, {contributionsVisibility: value});
+        project.contributionsVisibility = updated.contributionsVisibility;
+        if (this.saved && this.project === project) this.saved.contributionsVisibility = updated.contributionsVisibility;
+        this.report(value === 'owner' ? 'Contributors now see only your tracks, the editors’ and their own' : 'Everyone with access sees every track');
+      } catch (failure) {
+        visibility.value = project.contributionsVisibility ?? 'everyone';
+        this.report(`Setting not changed: ${failure.message}`, true);
+      } finally { visibility.disabled = false; }
+    };
+    const visibilityField = element('div', {className: 'share-visibility'});
+    visibilityField.append(element('label', {htmlFor: visibility.id, textContent: 'Who sees the tracks contributors add'}), visibilitySkin,
+      element('p', {className: 'host-help', textContent: 'Only me and editors suits a class: each student hears your tracks and their own.'}));
+    const roles = element('ul', {className: 'share-roles host-help'});
+    roles.append(...SHARE_ROLES.map(({label, help}) => {
+      const item = element('li');
+      item.append(element('strong', {textContent: label}), ` · ${help}`);
+      return item;
+    }));
+    body.append(element('p', {textContent: 'People you share with open this project with a role. Only you change its name, tempo and sharing.'}),
+      roles, form, heading, list, empty, visibilityField, actionsRow(done));
     renderList();
     dialog.showModal();
     email.focus();
@@ -1186,7 +1290,7 @@ export class ProjectsWorkspace extends EventTarget {
   }
 
   renderHeader() {
-    const {dirty, owned} = this;
+    const {dirty, owned, canAddTracks} = this;
     const description = describeProject(this.project, {dirty, previewTracks: this.separation?.result && this.separation.mode === 'stems' ? this.separation.viewTracks : null});
     this.$('projectKicker').textContent = description?.kicker ?? 'Studio';
     this.$('projectTitle').textContent = this.project?.name ?? 'Studio';
@@ -1196,15 +1300,17 @@ export class ProjectsWorkspace extends EventTarget {
     this.$('projectEdit').hidden = !owned;
     const state = this.$('projectSaveState');
     state.textContent = description?.saveState ?? '';
-    state.setAttribute('tone', dirty ? 'warning' : owned ? 'success' : 'neutral');
+    state.setAttribute('tone', dirty ? 'warning' : canAddTracks ? 'success' : 'neutral');
     this.$('projectShare').hidden = !owned;
     this.$('projectLeave').hidden = owned || !this.project;
     this.$('projectDelete').hidden = !owned;
     this.$('projectDelete').disabled = Boolean(this.saving || this.separation?.busy || this.recording?.busy);
-    // A shared viewer's mix is never saved: it can go back to the owner's.
-    this.$('projectResetMix').hidden = owned || !this.project || !trackChanges(this.saved?.tracks, this.project.tracks).length;
-    this.$('projectShare').title = shareSummary(this.project?.shares) || 'Share this project read-only';
-    this.$('projectSave').hidden = !owned;
+    // An own mix of tracks the user cannot edit, saved or not, can go back to the shared one.
+    this.$('projectResetMix').hidden = !this.project || !this.project.tracks.some((track) => this.hasOwnMix(track));
+    this.$('projectShare').title = shareSummary(this.project?.shares) || 'Share this project';
+    this.$('projectSave').hidden = !this.project || (!canAddTracks && !dirty); // a viewer only when their mix changed
+    const saveLabel = canAddTracks ? 'Save project' : 'Save my mix';
+    if (this.$('projectSave').textContent !== saveLabel) this.$('projectSave').textContent = saveLabel;
     this.$('projectSave').disabled = this.saving || this.separation?.busy || (!dirty && !this.pendingSeparation);
     this.$('projectEdit').disabled = this.saving;
     this.$('projectAddTrack').disabled = Boolean(this.saving || this.separation?.busy);
@@ -1214,7 +1320,7 @@ export class ProjectsWorkspace extends EventTarget {
     if (this.saving) state.textContent = this.history?.busy ? 'Updating project…' : 'Saving audio…';
     // Only news is shown: unsaved work, saving, read-only. Nothing to say once everything is saved.
     state.hidden = !this.project || (!this.saving && description?.saveState === 'Saved');
-    this.$('projectAddTrack').hidden = !owned;
+    this.$('projectAddTrack').hidden = !canAddTracks;
     this.renderMixExport();
     this.renderRemovedTracks();
     this.renderHistory();
@@ -1250,7 +1356,7 @@ export class ProjectsWorkspace extends EventTarget {
 
   renderTracks() {
     const tracks = this.displayTracks;
-    this.timeline.render(tracks, {selectedId: this.selectedId, editable: this.owned, structuralLock: this.separation?.result ? (this.separation.busy ? 'Stop separation, then Save project to edit these instruments.' : 'Save project to edit these instruments and enable Undo/Redo.') : '', presetName: (track) => this.toneLabel(track), separateLabel: (track) => this.separateLabel(track)});
+    this.timeline.render(tracks, {selectedId: this.selectedId, editable: (track) => this.canEditTrack(track), reorderable: this.canReorder, structuralLock: this.separation?.result ? (this.separation.busy ? 'Stop separation, then Save project to edit these instruments.' : 'Save project to edit these instruments and enable Undo/Redo.') : '', presetName: (track) => this.toneLabel(track), separateLabel: (track) => (this.owned ? this.separateLabel(track) : ''), ownMix: (track) => this.hasOwnMix(track)});
     const tempo = this.$('projectTimelineTempo'), label = this.project ? tempoLabel(this.project, signatureOf(this.project.timeSignature)) : null;
     tempo.textContent = label?.text ?? '';
     tempo.title = label?.title ?? '';
@@ -1258,8 +1364,8 @@ export class ProjectsWorkspace extends EventTarget {
     this.$('projectTracksEmpty').hidden = tracks.length > 0;
     // No ruler or playhead over an empty project: there is nothing to place on it yet.
     this.$('projectTimeline').classList.toggle('no-tracks', !tracks.length);
-    this.$('projectTracksEmptyText').textContent = this.owned ? 'Record a guitar or bass part, or import an audio file.' : 'This project has no tracks yet.';
-    this.$('projectTracksEmptyActions').hidden = !this.owned;
+    this.$('projectTracksEmptyText').textContent = this.canAddTracks ? 'Record a guitar or bass part, or import an audio file.' : 'This project has no tracks yet.';
+    this.$('projectTracksEmptyActions').hidden = !this.canAddTracks;
   }
 
   // The selected track, in the rack dock: a summary line under its sound, or,
@@ -1303,7 +1409,7 @@ export class ProjectsWorkspace extends EventTarget {
       return track.audio ? 'Monitoring off. Play auditions the recorded DI through this preset.'
         : 'Monitoring off. Arm the microphone to meter/record DI; enable the speaker to hear yourself.';
     }
-    return this.owned ? 'The recorded DI plays through this preset.' : 'Preset chosen by the project owner; the DI plays through it.';
+    return this.canEditTrack(track) ? 'The recorded DI plays through this preset.' : 'Preset chosen by the track’s author; the DI plays through it.';
   }
 
   presetName(track) {
@@ -1343,6 +1449,17 @@ function instrumentSelect(id, value = 'guitar', instruments = INSTRUMENTS) {
   const wrapper = document.createElement('tl-select');
   wrapper.append(select);
   wrapper.id = `${id}-wrapper`;
+  return {select, wrapper};
+}
+
+function roleSelect(id, value, label) {
+  const select = element('select', {id});
+  select.setAttribute('aria-label', label);
+  select.append(...SHARE_ROLES.map(({id: role, label: text}) => new Option(text, role)));
+  select.value = value;
+  const wrapper = document.createElement('tl-select');
+  wrapper.className = 'share-role';
+  wrapper.append(select);
   return {select, wrapper};
 }
 

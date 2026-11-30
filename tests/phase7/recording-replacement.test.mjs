@@ -3,6 +3,7 @@ import {RecordingHistory} from '../../examples/wam/projects/recording/RecordingH
 import {StudioHistory} from '../../examples/wam/projects/StudioHistory.js';
 import {StudioRecording} from '../../examples/wam/projects/recording/StudioRecording.js';
 import {ProjectPlayer} from '../../examples/wam/projects/ProjectPlayer.js';
+import {ownerWorkspace} from './owner-workspace.mjs';
 const base=()=>({id:1,name:'Solo',origin:'personal',instrument:'guitar',volume:80,pan:0,audio:null,updatedAt:'base'});
 function setup(){
  const r={pending:new Map(),releaseMeter(){},workspace:{project:{id:9,tracks:[base()]},saved:{tracks:[base()]},accountLoadEpoch:1,player:{base:{pause(){}}},timeline:{setWave(){}},render(){}}};
@@ -36,7 +37,7 @@ test('a saved take undo uses the immutable server version and leaves the cursor 
 test('Record starts without confirmation and repeated clicks cannot prepare two captures',async()=>{
  const r=Object.create(StudioRecording.prototype),track={...base(),audio:{url:'/old',checksum:'old'}};let pauses=0,dialogs=0,release;
  Object.assign(r,{state:'idle',pending:new Map(),armedId:1,source:{},context:{sampleRate:48000,resume:()=>new Promise(done=>release=done)}});
- r.workspace={owned:true,selectedId:1,project:{id:2,tracks:[track]},get selectedTrack(){return this.project.tracks[0];},accountLoadEpoch:1,player:{position:0,base:{pause(){pauses++;}}},$:()=>({value:'14'}),timeline:{}};
+ r.workspace=ownerWorkspace({owned:true,selectedId:1,project:{id:2,tracks:[track]},get selectedTrack(){return this.project.tracks[0];},accountLoadEpoch:1,player:{position:0,base:{pause(){pauses++;}}},$:()=>({value:'14'}),timeline:{}});
  r.confirmReplace=()=>{dialogs++;throw Error('must not ask');};r.setState=state=>r.state=state;
  r.waitForBacking=async()=>{throw Error('capture sentinel');};r.abort=()=>r.active=null;
  const pending=r.start();assert.equal(r.state,'preparing');assert.equal(pauses,1);await r.start();assert.equal(pauses,1);
@@ -61,7 +62,7 @@ test('publishing a take does not assign its baseline version to another empty tr
 test('Record starts without an eviction dialog even at the bounded history limit',async()=>{
  const r=Object.create(StudioRecording.prototype),track=base();let prompt,failed;
  Object.assign(r,{state:'idle',pending:new Map(),armedId:1,source:{},context:{sampleRate:48000,resume:async()=>{}}});
- r.workspace={owned:true,selectedId:1,project:{id:2,tracks:[track]},get selectedTrack(){return this.project.tracks[0];},accountLoadEpoch:1,history:{audioLimit:2,cursor:2,entries:[{audio:true,label:'Old take'},{audio:true,label:'New take'}]},player:{position:0,base:{pause(){}}},$:()=>({value:'0'}),timeline:{}};
+ r.workspace=ownerWorkspace({owned:true,selectedId:1,project:{id:2,tracks:[track]},get selectedTrack(){return this.project.tracks[0];},accountLoadEpoch:1,history:{audioLimit:2,cursor:2,entries:[{audio:true,label:'Old take'},{audio:true,label:'New take'}]},player:{position:0,base:{pause(){}}},$:()=>({value:'0'}),timeline:{}});
  r.confirmReplace=async options=>{prompt=options;return true;};r.setState=()=>{};r.waitForBacking=async()=>{throw Error('capture sentinel');};r.abort=error=>failed=error;
  await r.start();assert.equal(prompt,undefined);assert.equal(failed.message,'capture sentinel');
 });

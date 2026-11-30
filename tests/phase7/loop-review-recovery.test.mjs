@@ -4,9 +4,10 @@ import {RecordingHistory} from '../../examples/wam/projects/recording/RecordingH
 import {LoopReview} from '../../examples/wam/projects/recording/LoopReview.js';
 import {StudioHistory} from '../../examples/wam/projects/StudioHistory.js';
 import {ProjectsWorkspace} from '../../examples/wam/projects/ProjectsWorkspace.js';
+import {ownerWorkspace} from './owner-workspace.mjs';
 function setup(){
  const before={id:1,name:'Solo',origin:'personal',instrument:'guitar',audio:{url:'/original'},presetSnapshot:{version:2,a:{}},snapshotId:'original',volume:80,pan:0,updatedAt:'base'},project={id:2,name:'Session',bpm:120,timeSignature:'4/4',owned:true,tracks:[before]};
- const w={owned:true,project,saved:structuredClone(project),accountLoadEpoch:1,selectedId:1,player:{position:0,base:{pause(){},seek(){}}},timeline:{setWave(){}},render(){},replaceSummary(){},messages:[],report(text){this.messages.push(text);},$:()=>null};
+ const w=ownerWorkspace({owned:true,project,saved:structuredClone(project),accountLoadEpoch:1,selectedId:1,player:{position:0,base:{pause(){},seek(){}}},timeline:{setWave(){}},render(){},replaceSummary(){},messages:[],report(text){this.messages.push(text);},$:()=>null});
  const r=Object.create(StudioRecording.prototype);Object.assign(r,{workspace:w,context:{sampleRate:8000},pending:new Map(),state:'idle',releaseMeter(){},render(){}});w.recording=r;r.takeHistory=new RecordingHistory(r);w.history=new StudioHistory({changed:()=>r.takeHistory.collect()});
  const active={trackId:1,before,beforeTake:null,beforeWave:null,project,epoch:1,metadata:{sampleRate:8000,compensationFrames:0,capturePresetSnapshot:{version:2,a:{}},rangeRecording:{mode:'cycle',startFrame:2,endFrame:6}}};
  const result=number=>({audio:new Blob(['take'+number]),frames:8,capturedFrames:100,peaks:Float32Array.of(.5),rangeTake:{takeNumber:number},loopSelection:number,loopOptions:[{number:1,complete:true,frames:4},{number:2,complete:false,frames:2}],takeLimit:3});

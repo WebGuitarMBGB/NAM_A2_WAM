@@ -41,7 +41,8 @@ test('the header tells owned, dirty and shared projects apart', () => {
   assert.equal(describeProject(owned, {dirty: true}).saveState, 'Unsaved changes');
   const shared = {name: 'Jam', owned: false, owner: {name: 'bob@example.com'}, tracks: [{}]};
   assert.equal(describeProject(shared).kicker, 'Shared by bob@example.com · 1 track');
-  assert.equal(describeProject(shared, {dirty: true}).saveState, 'Read-only');
+  assert.equal(describeProject(shared).saveState, 'Read-only');
+  assert.equal(describeProject(shared, {dirty: true}).saveState, 'Unsaved changes'); // a viewer's own mix
   assert.equal(describeProject(null), null);
 });
 
@@ -645,4 +646,48 @@ test('a newer tempo analysis drops the result of the one it replaced', async () 
   workers[1].onmessage({data: {result: {bpm: 150}}});
   assert.deepEqual(results, [{bpm: 150}]);
   detection.cancel();
+});
+
+test('Studio follows the role: contributors save their own tracks, editors every track, only the owner the project', () => {
+  const track = (id, creatorId) => ({id, name: `T${id}`, creatorId, volume: 80, pan: 0, mute: false, solo: false});
+  const workspace = (role, permissions) => {
+    const w = Object.create(ProjectsWorkspace.prototype);
+    const tracks = [track(1, 10), track(2, 20), track(3, null)];
+    w.account = {user: {id: 20}};
+    w.project = {id: 7, owned: role === 'owner', name: 'Band', bpm: 120, tracks, permissions: {role, ...permissions}};
+    w.saved = structuredClone(w.project);
+    w.project.tracks = tracks.map((entry) => ({...entry, volume: 50}));
+    return w;
+  };
+  const contributor = workspace('contributor', {editProject: false, addTracks: true, editAllTracks: false});
+  assert.deepEqual([1, 2, 3].map((id) => contributor.canEditTrack(contributor.project.tracks.find((t) => t.id === id))), [false, true, false]);
+  assert.equal(contributor.canReorder, false);
+  const edits = contributor.trackEdits();
+  assert.deepEqual([edits.savable.map((e) => e.id), edits.ownMix.map((e) => e.id)], [[2], [1, 3]]);
+  assert.deepEqual(edits.ownMix[0].changes, {volume: 50});
+  assert.equal(contributor.dirty, true);
+  contributor.project.tracks = [...contributor.project.tracks].reverse(); // reorder is not theirs to save
+  contributor.project.tracks = contributor.project.tracks.map((t) => ({...t, volume: 80}));
+  assert.equal(contributor.dirty, false);
+  assert.equal(contributor.hasOwnMix({...contributor.project.tracks[0], sharedMix: {volume: 80}}), true);
+
+  const editor = workspace('editor', {editProject: false, addTracks: true, editAllTracks: true});
+  assert.deepEqual([editor.trackEdits().savable.length, editor.trackEdits().ownMix.length, editor.canReorder], [3, 0, true]);
+  const viewer = workspace('viewer', {editProject: false, addTracks: false, editAllTracks: false});
+  assert.deepEqual([viewer.canAddTracks, viewer.dirty, viewer.trackEdits().ownMix.length], [false, true, 3]);
+  viewer.project.tracks = viewer.project.tracks.map((t) => ({...t, volume: 80, ...(t.id === 1 ? {inputMonitoring: true} : {})}));
+  assert.deepEqual([viewer.dirty, viewer.trackEdits().local.map((e) => e.id)], [false, [1]]); // monitoring stays a try
+  // Payloads without permissions: the owner edits everything, others nothing.
+  const legacy = workspace('owner', {});
+  delete legacy.project.permissions;
+  assert.deepEqual([legacy.canAddTracks, legacy.canReorder, legacy.canEditTrack(legacy.project.tracks[0])], [true, true, true]);
+});
+
+test('the header says what the role allows', () => {
+  const project = (role) => ({name: 'Band', owned: false, owner: {name: 'Ana'}, tracks: [], permissions: {role}});
+  assert.match(describeProject(project('contributor')).meta, /^Contributor: you add tracks and change the ones you added/);
+  assert.match(describeProject(project('editor')).meta, /^Editor:/);
+  assert.equal(describeProject(project('contributor'), {dirty: true}).saveState, 'Unsaved changes');
+  assert.equal(describeProject(project('viewer')).saveState, 'Read-only');
+  assert.match(describeProject(project('viewer')).meta, /save your own mix/);
 });

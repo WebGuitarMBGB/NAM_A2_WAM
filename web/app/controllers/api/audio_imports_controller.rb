@@ -15,7 +15,7 @@ class Api::AudioImportsController < Api::BaseController
     AudioImport.expire_stale!
     destination = json_body.slice("projectId", "name", "target")
     destination.delete("target") unless destination["target"] == "play"
-    current_user.projects.find(destination["projectId"]) if destination["projectId"].present?
+    Project.accepting_tracks_from(current_user, destination["projectId"]) || raise(ActiveRecord::RecordNotFound) if destination["projectId"].present?
     record=current_user.with_lock do
       raise ArgumentError,"An import is already running" if current_user.audio_imports.where(state:AudioImport::ACTIVE).exists?
       current_user.audio_imports.create!(url:, destination:)

@@ -12,6 +12,8 @@ class Project < ApplicationRecord
   validates :bpm, numericality: { only_integer: true, in: 30..300 }
   BPM_SOURCES = %w[default estimated user].freeze
   validates :bpm_source, inclusion: { in: BPM_SOURCES }
+  CONTRIBUTIONS_VISIBILITIES = %w[everyone owner].freeze
+  validates :contributions_visibility, inclusion: { in: CONTRIBUTIONS_VISIBILITIES }
 
   # Projects a user can open: their own and those shared with them.
   scope :visible_to, ->(user) {
@@ -20,5 +22,14 @@ class Project < ApplicationRecord
 
   def owned_by?(user)
     user_id == user&.id
+  end
+
+  def permissions_for(user) = ProjectPermissions.new(self, user)
+
+  # A project the user may add tracks to (owned, or shared with a role that
+  # adds tracks); nil when there is none with this id.
+  def self.accepting_tracks_from(user, id)
+    project = visible_to(user).find_by(id:)
+    project if project&.permissions_for(user)&.add_tracks?
   end
 end

@@ -54,8 +54,9 @@ Rails.application.routes.draw do
         patch :order, on: :collection, action: :reorder
         get :audio, on: :member, to: "track_audios#show"
         get :preset, on: :member, to: "track_presets#show"
+        resource :mix, only: %i[update destroy], controller: "track_mixes"
       end
-      resources :shares, only: %i[index create destroy], module: :projects do
+      resources :shares, only: %i[index create update destroy], module: :projects do
         delete :mine, on: :collection, action: :leave
       end
     end

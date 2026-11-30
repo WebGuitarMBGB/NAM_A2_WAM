@@ -5,6 +5,7 @@ import {readDI} from '../../examples/wam/projects/recording/PunchTake.js';
 import {CaptureWriter} from '../../examples/wam/projects/recording/CaptureWriter.js';
 import {RingBuffer} from '../../examples/wam/source-separation/vendor/ringbuf/index.js';
 import {ProjectPlayer} from '../../examples/wam/projects/ProjectPlayer.js';
+import {ownerWorkspace} from './owner-workspace.mjs';
 const rate=8000;
 const meta=(mode='cycle')=>({sampleRate:rate,startProjectFrame:2,compensationFrames:2,rangeRecording:{mode,startFrame:2,endFrame:6,transportStartFrame:mode==='punch'?0:2}});
 const pcm=async audio=>new Float32Array((await audio.arrayBuffer()).slice(44));
@@ -48,7 +49,7 @@ test('punch transport passes B without wrapping or stopping, cycle transport wra
 test('auditioning retained loop alternatives updates one audio command, Original stays exact, and disposal breaks predecessor links',async()=>{
  const {StudioRecording}=await import('../../examples/wam/projects/recording/StudioRecording.js'),{RecordingHistory}=await import('../../examples/wam/projects/recording/RecordingHistory.js'),{StudioHistory}=await import('../../examples/wam/projects/StudioHistory.js'),{LoopReview}=await import('../../examples/wam/projects/recording/LoopReview.js');
  const before={id:1,name:'Solo',audio:{url:'/original'},presetSnapshot:{version:2,a:{}},volume:80,pan:0,updatedAt:'base'},project={id:2,tracks:[before]};
- const w={owned:true,project,saved:{tracks:[structuredClone(before)]},accountLoadEpoch:1,selectedId:1,player:{position:0,base:{pause(){},seek(){}}},timeline:{setWave(){}},render(){},report(){},$:()=>null};
+ const w=ownerWorkspace({owned:true,project,saved:{tracks:[structuredClone(before)]},accountLoadEpoch:1,selectedId:1,player:{position:0,base:{pause(){},seek(){}}},timeline:{setWave(){}},render(){},report(){},$:()=>null});
  const r=Object.create(StudioRecording.prototype);Object.assign(r,{workspace:w,context:{sampleRate:rate},pending:new Map(),state:'idle',releaseMeter(){},render(){}});r.takeHistory=new RecordingHistory(r);w.history=new StudioHistory({changed:()=>r.takeHistory.collect()});
  const active={trackId:1,before,beforeTake:null,beforeWave:null,project,epoch:1,metadata:{sampleRate:rate,compensationFrames:0,capturePresetSnapshot:{version:2,a:{}},rangeRecording:{mode:'cycle',startFrame:2,endFrame:6}}};
  const result=number=>({audio:new Blob(['raw'+number]),frames:8,capturedFrames:100,peaks:Float32Array.of(.5),rangeTake:{takeNumber:number},loopSelection:number,loopOptions:[{number:1,complete:true,frames:4},{number:2,complete:false,frames:2}],takeLimit:3});

@@ -43,13 +43,13 @@ export class TrackSoundEditor {
   // The library preset the shown sound comes from ({name}) and whether it changed since.
   get origin(){return this.active?.origin??null;}
   get originModified(){return !!this.active?.originModified;}
-  current(s=this.active){return !!s&&this.active===s&&this.workspace.project?.id===s.projectId&&this.workspace.accountLoadEpoch===s.epoch&&this.workspace.owned&&this.workspace.project.tracks.some(t=>t.id===s.trackId&&!t.removedAt);}
+  current(s=this.active){return !!s&&this.active===s&&this.workspace.project?.id===s.projectId&&this.workspace.accountLoadEpoch===s.epoch&&this.workspace.project.tracks.some(t=>t.id===s.trackId&&!t.removedAt&&this.workspace.canEditTrack(t));}
 
   // The track the dock should show: the selected personal guitar/bass track, in Studio.
   desiredId() {
     const w=this.workspace;
-    if(this.workspaces.current!=='projects'||!w.owned||!w.project)return null;
-    const track=w.project.tracks.find(t=>t.id===w.selectedId&&!t.removedAt);
+    if(this.workspaces.current!=='projects'||!w.project)return null;
+    const track=w.project.tracks.find(t=>t.id===w.selectedId&&!t.removedAt&&w.canEditTrack(t));
     if(!track||!usesTrackPreset(track)||this.failed===this.failureKey(track))return null;
     return track.id;
   }
@@ -160,7 +160,7 @@ export class TrackSoundEditor {
   async cancel(){const s=this.active;if(s)await this.leave(s,{restore:true,discard:true});}
   edits() {
     const w=this.workspace;
-    return [...this.soundEdits.values()].filter(edit=>edit.projectId===w.project?.id&&edit.epoch===w.accountLoadEpoch&&w.owned&&w.project.tracks.some(t=>t.id===edit.trackId&&!t.removedAt));
+    return [...this.soundEdits.values()].filter(edit=>edit.projectId===w.project?.id&&edit.epoch===w.accountLoadEpoch&&w.project.tracks.some(t=>t.id===edit.trackId&&!t.removedAt&&w.canEditTrack(t)));
   }
   async prepareSave() {
     if(this.savePrompt)return false;

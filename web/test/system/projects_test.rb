@@ -181,24 +181,58 @@ class ProjectsTest < ApplicationSystemTestCase
     assert_no_selector ".track-label.reorderable"
   end
 
-  test "a shared project's mix can be tried but not saved" do
+  test "a viewer saves their own mix, heard by them only, and goes back to the shared mix" do
     open_rack_signed_in "alice@example.com"
     switch_to_projects
     open_project "Bob jam"
     assert_no_selector "tl-menu[label='Track actions: Bass']"
+    assert_selector "#projectMeta", text: /Viewer: you listen and save your own mix/, visible: :all
     find("button[aria-label='Mute Bass']").click
     assert_selector "button[aria-label='Mute Bass'][aria-pressed=true]"
-    assert_selector "#projectSaveState", text: /\ARead-only\z/i
+    assert_selector "#projectSaveState", text: /Unsaved changes/i
     assert_selector "#rackDockPlaceholder", text: "Preset: SVT Bass.", visible: :all # a summary, no track sound to edit
     assert_no_selector "#projectShare", visible: true
+    click_on "Save my mix"
+    assert_selector "#projectSaveState", text: /\ARead-only\z/i
+    assert_selector ".track-row.own-mix", text: "Bass"
     assert_not tracks(:bob_bass).reload.mute
+    assert TrackMix.find_by(track: tracks(:bob_bass), user: users(:alice)).mute
 
-    project_menu "Reset mix" # back to the owner's mix
+    project_menu "Back to shared mix"
     assert_selector "button[aria-label='Mute Bass'][aria-pressed=false]"
     assert_no_selector "#projectResetMix", visible: true
+    assert_not TrackMix.exists?(user: users(:alice))
   end
 
-  test "the owner shares a project read-only and stops sharing it" do
+  test "a contributor adds tracks and saves only their own" do
+    project_shares(:bob_jam_with_alice).update!(role: "contributor")
+    lead = projects(:bob_jam).tracks.create!(name: "Alice lead", instrument: "keys", creator: users(:alice), position: 1)
+    open_rack_signed_in "alice@example.com"
+    switch_to_projects
+    open_project "Bob jam"
+    assert_selector "#projectMeta", text: /Contributor: you add tracks and change the ones you added/, visible: :all
+    assert_selector "#projectAddTrack", visible: true
+    assert_selector "tl-menu[label='Track actions: Alice lead']"
+    assert_no_selector "tl-menu[label='Track actions: Bass']"
+    assert_no_selector "#projectEdit", visible: true
+    assert_no_selector "#projectShare", visible: true
+
+    find("button[aria-label='Mute Alice lead']").click
+    find("button[aria-label='Mute Bass']").click
+    assert_selector "#projectSaveState", text: /Unsaved changes/i
+    click_on "Save project"
+    assert_no_selector "#projectSaveState", text: /Unsaved changes/i
+    assert lead.reload.mute
+    assert_not tracks(:bob_bass).reload.mute # Bob's track keeps its shared mix
+    assert TrackMix.find_by(track: tracks(:bob_bass), user: users(:alice)).mute # Alice's own mix
+
+    project_menu "Back to shared mix"
+    assert_selector "button[aria-label='Mute Bass'][aria-pressed=false]"
+    assert_selector "button[aria-label='Mute Alice lead'][aria-pressed=true]"
+    assert lead.reload.mute
+  end
+
+  test "the owner shares a project with a role, changes it and stops sharing" do
     open_rack_signed_in "alice@example.com"
     switch_to_projects
     open_project "Alice song"
@@ -210,12 +244,24 @@ class ProjectsTest < ApplicationSystemTestCase
       assert_selector "[role=alert]", text: "No account uses nobody@example.com"
 
       fill_in "Email of their account", with: "bob@example.com"
+      find("select[aria-label='Role of the person you share with']").select "Contributor"
       click_on "Share"
       assert_selector ".share-person", text: users(:bob).display_name
       assert_text /People with access · 01/i
     end
     assert_selector "#projectKicker", text: /Shared with/i, visible: :all
     assert_equal [ users(:bob) ], projects(:alice_song).shared_with.to_a
+    assert_equal "contributor", projects(:alice_song).shares.sole.role
+
+    within("dialog[open]") do
+      find("select[aria-label='Role of #{users(:bob).display_name}']").select "Editor"
+    end
+    assert_text "is now editor of “Alice song”"
+    assert_equal "editor", projects(:alice_song).shares.sole.role
+
+    within("dialog[open]") { select "Only me and editors", from: "Who sees the tracks contributors add" }
+    assert_text "Contributors now see only your tracks"
+    assert_equal "owner", projects(:alice_song).reload.contributions_visibility
 
     within("dialog[open]") do
       find("tl-icon-button[aria-label^='Stop sharing with']").click

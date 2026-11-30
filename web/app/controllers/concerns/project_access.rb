@@ -1,13 +1,14 @@
-# Finds the project of a request: visible (owned or shared with the user) for
-# reads, owned for writes. Shared viewers get 403 on writes, others 404.
+# Finds the project of a request and checks the user's role in it
+# (docs/PROJECT_SHARING.md). Members get 403 on what their role does not
+# allow; others, and tracks hidden from the member, get 404.
 module ProjectAccess
   extend ActiveSupport::Concern
 
   included do
-    rescue_from NotProjectOwner, with: -> { render json: { error: "This project is shared with you read-only" }, status: :forbidden }
+    rescue_from NotAllowed, with: ->(error) { render json: { error: error.message }, status: :forbidden }
   end
 
-  class NotProjectOwner < StandardError; end
+  class NotAllowed < StandardError; end
 
   private
     def project_id = params[:project_id]
@@ -16,7 +17,31 @@ module ProjectAccess
       @visible_project ||= Project.visible_to(current_user).find(project_id)
     end
 
+    def permissions
+      @permissions ||= visible_project.permissions_for(current_user)
+    end
+
+    # Project settings, sharing, separation and export.
     def owned_project
-      visible_project.owned_by?(current_user) ? visible_project : raise(NotProjectOwner)
+      permissions.owner? ? visible_project : raise(NotAllowed, "Only the project owner can do this")
+    end
+
+    def require_permission!(check, message)
+      raise NotAllowed, message unless permissions.public_send(check)
+
+      visible_project
+    end
+
+    # A track the user sees; hidden tracks are not found.
+    def visible_track(id)
+      permissions.visible_tracks.find(id)
+    end
+
+    # A track the user sees and may edit.
+    def editable_track(id)
+      track = visible_track(id)
+      raise NotAllowed, "You can only change the tracks you added to this project" unless permissions.edit_track?(track)
+
+      track
     end
 end

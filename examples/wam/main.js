@@ -362,20 +362,24 @@ async function initialize() {
   // A track rack is a whole preset rack (lanes A and B), fed by the player.
   const createTrackRack=async()=>new FxRack({context,a:await createLane('',false),source:new TrackSource(),createLane:()=>createLane('b-',false)});
   projects.mixExporter.sampleRate=()=>context.sampleRate;
+  // A track's account preset: from the user's library when it is theirs (even
+  // before the project is saved), otherwise through the track, readable by
+  // every member (a contributor's preset on their track, the owner's elsewhere).
+  const accountTrackPreset=(track,projectId)=>{
+    const {api}=accountIntegration.account;
+    return projects.presets.some(preset=>preset.id===track.presetId)?api.getPreset(track.presetId):api.getTrackPreset(projectId,track.id);
+  };
   trackTones=new TrackTones({context,player:projectPlayer,createRack:createTrackRack,
     resolvePreset:async(track,projectId)=>{
-      // The owner's own preset, even before the project is saved; a shared project's through its track.
       if (track.presetSnapshot) return structuredClone(track.presetSnapshot);
-      const {api}=accountIntegration.account??{};
-      const {state}=track.factoryPreset?await accountIntegration.factoryStore.get(track.factoryPreset)
-        :projects.owned?await api.getPreset(track.presetId):await api.getTrackPreset(projectId,track.id);
+      const {state}=track.factoryPreset?await accountIntegration.factoryStore.get(track.factoryPreset):await accountTrackPreset(track,projectId);
       return state.nam&&!state.a&&!state.entries?legacyPresetToRack(state):state;
     }});
   projects.mixExporter.toneRenderer=new OfflinePresetRenderer({
     createRack:(offlineContext,state,{check})=>createOfflinePresetRack(offlineContext,state,{registry,check}),
     resolveSound:async track=>{
       if(track.presetSnapshot)return{state:structuredClone(track.presetSnapshot),provenance:{snapshotId:track.snapshotId,updatedAt:track.updatedAt}};
-      const result=track.factoryPreset?await accountIntegration.factoryStore.get(track.factoryPreset):await accountIntegration.account.api.getPreset(track.presetId);
+      const result=track.factoryPreset?await accountIntegration.factoryStore.get(track.factoryPreset):await accountTrackPreset(track,track.projectId??projects.project.id);
       const state=result.state.nam&&!result.state.a&&!result.state.entries?await legacyPresetToRack(result.state):result.state;
       return{state,provenance:{presetId:track.presetId??null,factoryPreset:track.factoryPreset??null,updatedAt:track.updatedAt,presetUpdatedAt:result.updatedAt??null}};
     }

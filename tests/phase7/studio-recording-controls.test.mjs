@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {StudioRecording} from '../../examples/wam/projects/recording/StudioRecording.js';
+import {ownerWorkspace} from './owner-workspace.mjs';
 function control(){
  const attrs=new Map(),classes=new Set();return{disabled:false,hidden:false,textContent:'',value:'14',inert:false,attrs,
   setAttribute(k,v){attrs.set(k,String(v));},getAttribute(k){return attrs.get(k);},
@@ -11,12 +12,12 @@ function setup(){
  const r=Object.create(StudioRecording.prototype),nodes=new Map(),track={id:1,name:'Solo',origin:'personal',instrument:'guitar',audio:null,inputMonitoring:false},other={id:2,name:'Backing',origin:'import',instrument:'other',audio:{url:'/backing.wav'}};
  const row=t=>({track:t,root:control(),arm:t.id===1?control():null,modes:{inputMonitoring:control(),mute:control(),solo:control()},structuralControls:[control()],volume:control(),pan:control(),lane:control()});
  const rows=new Map([[1,row(track)],[2,row(other)]]);rows.get(1).structuralControls.push(rows.get(1).arm);
- const calls=[],w=r.workspace={owned:true,selectedId:1,accountLoadEpoch:1,project:{id:9,tracks:[track,other]},
+ const calls=[],w=r.workspace=ownerWorkspace({owned:true,selectedId:1,accountLoadEpoch:1,project:{id:9,tracks:[track,other]},
   get selectedTrack(){return this.project.tracks.find(t=>t.id===this.selectedId);},
   $:id=>{if(!nodes.has(id))nodes.set(id,control());return nodes.get(id);},
   timeline:{rows,update(t){rows.get(t.id).track=t;}},
   player:{position:0,playing:false,base:{setTracks(tracks){calls.push(['tracks',tracks]);},pause(){calls.push(['pause']);}},stop(){calls.push(['stop']);this.playing=false;this.position=0;}},
-  select(id){this.selectedId=id;calls.push(['select',id]);},render:()=>r.render()};
+  select(id){this.selectedId=id;calls.push(['select',id]);},render:()=>r.render()});
  Object.assign(r,{state:'idle',armedId:1,pending:new Map(),context:{sampleRate:48000,resume:async()=>{}},source:{liveInput:{label:'Test interface',channelIndex:1}},metronome:{enabled:false,countInBars:1,count:2},lock:()=>{}});
  return{r,w,nodes,rows,calls};
 }

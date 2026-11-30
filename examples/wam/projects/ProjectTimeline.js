@@ -65,11 +65,15 @@ export class ProjectTimeline {
 
   // presetName(track): what the row says about the track's tone.
   // separateLabel(track): the track's ⋯ menu entry for separating it ('' = none).
-  render(tracks, {selectedId = null, editable = false, structuralLock = '', presetName = () => '', separateLabel = () => ''} = {}) {
-    Object.assign(this, {presetName, separateLabel});
+  // editable: true/false, or per track (its ⋯ menu and R); reorderable: dragging
+  // and Alt+↑/↓ (defaults to editable when that is a boolean).
+  // ownMix(track): whether the row plays the user's own mix of a track they cannot edit.
+  render(tracks, {selectedId = null, editable = false, reorderable = editable === true, structuralLock = '', presetName = () => '', separateLabel = () => '', ownMix = () => false} = {}) {
+    Object.assign(this, {presetName, separateLabel, ownMix});
     for (const row of this.rows.values()) { row.renderer?.destroy(); row.liveRenderer?.destroy(); }
     this.rows = new Map(tracks.map((track) => {
-      const row = this.row(track, editable); row.structuralLocked = Boolean(structuralLock);
+      // Every row keeps an R slot when some track is editable, so the faders line up.
+      const row = this.row(track, typeof editable === 'function' ? editable(track) : editable, reorderable, editable !== false); row.structuralLocked = Boolean(structuralLock);
       if (structuralLock) for (const control of row.structuralControls) {
         control.disabled = true; control.draggable = false; control.title = structuralLock;
         control.classList.remove('reorderable');
@@ -277,7 +281,9 @@ export class ProjectTimeline {
     row.name.textContent = track.name;
     for (const [control, label] of row.labels) control.setAttribute('aria-label', `${label} ${track.name}`);
     row.menu?.setAttribute('label', `Track actions: ${track.name}`);
-    row.meta.textContent = [originLabel(track), instrumentLabel(track.instrument), usesTrackPreset(track) && (this.presetName(track) || 'No preset')]
+    const ownMix = Boolean(this.ownMix?.(track));
+    row.root.classList.toggle('own-mix', ownMix); // a "Your mix" badge beside the name
+    row.meta.textContent = [originLabel(track), instrumentLabel(track.instrument), usesTrackPreset(track) && (this.presetName(track) || 'No preset'), ownMix && 'Your mix']
       .filter(Boolean).join(' · ');
     row.icon.setAttribute('name', instrumentIcon(track.instrument));
     for (const [key, button] of Object.entries(row.modes)) {
@@ -288,7 +294,7 @@ export class ProjectTimeline {
     row.name.setAttribute('aria-description',row.meta.textContent);
     if(!this.locked)row.modes.inputMonitoring.disabled = !usesTrackPreset(track);
     placeholder(row.modes.inputMonitoring, !usesTrackPreset(track));
-    if (row.arm) placeholder(row.arm, !recordableTrack(track));
+    if (row.arm) placeholder(row.arm, !row.editable || !recordableTrack(track));
     row.modes.inputMonitoring.title = usesTrackPreset(track)
       ? 'Input monitoring: play your guitar through this track’s preset' : 'Input monitoring is for your own guitar and bass tracks';
     row.volume.dataset.popupValue = volumeLabel(track.volume);
@@ -303,7 +309,7 @@ export class ProjectTimeline {
     this.renderTakes(track.id);
   }
 
-  row(track, editable) {
+  row(track, editable, reorderable = editable, armSlot = editable) {
     const {id} = track;
     const root = element('li', 'track-row');
     root.dataset.trackId = id;
@@ -314,7 +320,7 @@ export class ProjectTimeline {
     icon.setAttribute('size', '16');
     const badge = element('span', 'track-icon');
     badge.append(icon);
-    // Icon + name. The whole header (label) drags the track to a new place (owner only).
+    // Icon + name. The whole header (label) drags the track to a new place (who may reorder).
     const handle = element('span', 'track-handle');
     const meter = element('div', 'track-level-meter');
     meter.setAttribute('role', 'meter'); meter.setAttribute('aria-label', `Level ${track.name}`);
@@ -377,7 +383,7 @@ export class ProjectTimeline {
 
     // I and R exist on every track of an editable project but only show on your own guitar and
     // bass tracks; elsewhere they keep their place (see placeholder()), so the faders line up.
-    const arm = editable && this.onArm ? mode('armed', 'R', 'Arm recording', () => this.onArm(id)) : null;
+    const arm = armSlot && this.onArm ? mode('armed', 'R', 'Arm recording', () => this.onArm(id)) : null;
 
     if (arm) structuralControls.push(arm);
     const volume = element('input', '', {type: 'range', min: 0, max: 100, step: 1, value: track.volume});
@@ -418,7 +424,7 @@ export class ProjectTimeline {
     for (const control of [fader, knob]) control.onclick = (event) => { event.stopPropagation(); this.onSelect(id); };
     controls.append(modeGroup, fader, knob);
     strip.append(title, meta, controls);
-    if (editable) {
+    if (reorderable) {
       label.draggable = true;
       label.classList.add('reorderable'); // grab cursor; the draggable attribute flips per press
       label.title = 'Drag to reorder · Alt+↑/↓';
@@ -485,6 +491,6 @@ export class ProjectTimeline {
     };
     lane.append(area);
     root.append(label, lane);
-    return {root, track, structuralControls, icon, name, menu, meta, modes, arm, meter, volume, pan, lane, clip, clipName, wave, note, retry, takes, takeList, labels};
+    return {root, track, editable, structuralControls, icon, name, menu, meta, modes, arm, meter, volume, pan, lane, clip, clipName, wave, note, retry, takes, takeList, labels};
   }
 }

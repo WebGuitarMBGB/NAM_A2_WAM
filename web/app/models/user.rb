@@ -18,6 +18,10 @@ class User < ApplicationRecord
   has_many :favorites, dependent: :destroy
   has_many :projects, dependent: :destroy
   has_many :project_shares, dependent: :delete_all
+  has_many :track_mixes, dependent: :delete_all
+  # Tracks added to other people's projects stay there, owned by the project
+  # owner who hosts them (docs/PROJECT_SHARING.md).
+  before_destroy :hand_over_contributed_tracks, prepend: true
 
   normalizes :email, with: ->(email) { email.strip.downcase }
 
@@ -78,4 +82,10 @@ class User < ApplicationRecord
   def self.valid_last_preset_id?(value)
     value.nil? || (value.is_a?(Integer) && value.positive?) || (value.is_a?(String) && value.match?(LAST_PRESET_FORMAT))
   end
+
+  private
+    def hand_over_contributed_tracks
+      Track.where(creator_id: id).where.not(project_id: projects.select(:id))
+        .update_all("creator_id = (SELECT user_id FROM projects WHERE projects.id = tracks.project_id)")
+    end
 end

@@ -32,6 +32,11 @@ test('each import offers current or new project; a shared project is never offer
   assert.deepEqual(fields.read(),{name:'Song'});
   const readonly=importDestinationFields({project:{id:8,owned:false,name:'Shared'},name:'Copy',id:'other'});
   assert.equal(readonly.root.children[0].children[0].children.length,1);assert.deepEqual(readonly.read(),{name:'Copy'});
+  // A contributor adds tracks to the shared project; a viewer only to a new one.
+  const contributor=importDestinationFields({project:{id:9,owned:false,name:'Band',permissions:{role:'contributor',addTracks:true}},name:'Riff',id:'band'});
+  assert.deepEqual(contributor.read(),{projectId:9});
+  const viewer=importDestinationFields({project:{id:9,owned:false,name:'Band',permissions:{role:'viewer',addTracks:false}},name:'Riff',id:'class'});
+  assert.deepEqual(viewer.read(),{name:'Riff'});
  }finally{globalThis.document=old;}
 });
 

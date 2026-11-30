@@ -1,4 +1,4 @@
-# Serves a track's audio file to the users who can see the project (the
+# Serves a track's audio file to the users who can see the track (the
 # public Active Storage routes are off: config.active_storage.draw_routes).
 # Byte ranges are honoured so <audio> can seek without a full download.
 class Api::Projects::TrackAudiosController < Api::BaseController
@@ -6,7 +6,7 @@ class Api::Projects::TrackAudiosController < Api::BaseController
   include ActiveStorage::Streaming
 
   def show
-    audio = visible_project.tracks.find(params[:id]).audio
+    audio = visible_track(params[:id]).audio
     return head :not_found unless audio.attached?
 
     blob = audio.blob

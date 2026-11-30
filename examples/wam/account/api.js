@@ -61,7 +61,7 @@ export default class AccountApi {
     return this.request('DELETE', `/api/favorites?kind=${encodeURIComponent(kind)}&assetRef=${encodeURIComponent(assetRef)}`);
   }
 
-  // Projects: owned ones and those shared with the user (read-only).
+  // Projects: owned ones and those shared with the user, with a role.
   listProjects() { return this.request('GET', '/api/projects'); }
   getProject(id) { return this.request('GET', projectPath(id)); }
   importBacking(attributes, audio = null) { return this.request('POST', '/api/projects/from_backing', trackBody(attributes, audio)); }
@@ -87,6 +87,9 @@ export default class AccountApi {
   setTrackVisibility(projectId, command) { return this.request('PATCH', `${projectPath(projectId)}/tracks/visibility`, command); }
   restoreTrack(projectId, id) { return this.request('PATCH', `${projectPath(projectId)}/tracks/${encodeURIComponent(id)}/restore`); }
   deleteTrack(projectId, id) { return this.request('DELETE', `${projectPath(projectId)}/tracks/${encodeURIComponent(id)}`); }
+  // A member's own mix of a track they cannot edit ({volume, pan, mute, solo}; null = shared value).
+  setTrackMix(projectId, id, mix) { return this.request('PATCH', `${projectPath(projectId)}/tracks/${encodeURIComponent(id)}/mix`, mix); }
+  resetTrackMix(projectId, id) { return this.request('DELETE', `${projectPath(projectId)}/tracks/${encodeURIComponent(id)}/mix`); }
   reorderTracks(projectId, ids) { return this.request('PATCH', `${projectPath(projectId)}/tracks/order`, {ids}); }
   // The account preset of a track, {id, name, state}: shared viewers can read it too.
   getTrackPreset(projectId, id) { return this.request('GET', `${projectPath(projectId)}/tracks/${encodeURIComponent(id)}/preset`); }
@@ -116,9 +119,10 @@ export default class AccountApi {
   }
 
   listShares(projectId) { return this.request('GET', `${projectPath(projectId)}/shares`); }
-  shareProject(projectId, email) { return this.request('POST', `${projectPath(projectId)}/shares`, {email}); }
+  shareProject(projectId, email, role = 'viewer') { return this.request('POST', `${projectPath(projectId)}/shares`, {email, role}); }
+  updateShare(projectId, id, role) { return this.request('PATCH', `${projectPath(projectId)}/shares/${encodeURIComponent(id)}`, {role}); }
   unshareProject(projectId, id) { return this.request('DELETE', `${projectPath(projectId)}/shares/${encodeURIComponent(id)}`); }
-  // A shared viewer removes their own access.
+  // A member removes their own access.
   leaveProject(projectId) { return this.request('DELETE', `${projectPath(projectId)}/shares/mine`); }
 
   updatePreferences(values) { return this.request('PATCH', '/api/preferences', values); }

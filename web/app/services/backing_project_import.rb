@@ -24,8 +24,10 @@ class BackingProjectImport
     user.with_lock do
       size = blob ? blob.byte_size : audio.is_a?(Hash) ? audio[:io].size : audio.size
       raise ArgumentError, "Audio exceeds 100 MiB" unless size.positive? && size <= Track::MAX_AUDIO_BYTES
-      raise ArgumentError, "Account audio quota exceeded" if Separation.storage_bytes(user.projects)+size > Separation::USER_QUOTA
-      project = project_id.present? ? user.projects.find(project_id) : user.projects.create!(name:(name.presence || title).to_s.truncate(120),bpm:120)
+      project = project_id.present? ? Project.accepting_tracks_from(user, project_id) || raise(ActiveRecord::RecordNotFound) : user.projects.build(name:(name.presence || title).to_s.truncate(120),bpm:120)
+      # Every track of a project counts toward its owner's storage.
+      raise ArgumentError, "Account audio quota exceeded" if Separation.storage_bytes(project.user.projects)+size > Separation::USER_QUOTA
+      project.save! if project.new_record?
       raise ArgumentError, "Project audio quota exceeded" if Separation.storage_bytes(Project.where(id:project.id))+size > Separation::PROJECT_QUOTA
       track = project.tracks.new(name:title.to_s.truncate(80),instrument:"other",origin:"original",creator:user,position:(project.tracks.maximum(:position) || -1)+1,import_metadata:metadata)
       unless blob

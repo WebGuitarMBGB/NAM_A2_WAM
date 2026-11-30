@@ -36,13 +36,15 @@ class AudioImportPublisher
 
     # Imported from Studio: the original track of a new or chosen project.
     def publish_studio_track(path, metadata, blob, size)
-      raise "Account audio quota exceeded" if Separation.storage_bytes(@record.user.projects) + size > Separation::USER_QUOTA
       destination = @record.destination
       project = if destination["projectId"].present?
-        @record.user.projects.find_by(id: destination["projectId"]) || raise("Destination project is no longer available")
+        Project.accepting_tracks_from(@record.user, destination["projectId"]) || raise("Destination project is no longer available")
       else
-        @record.user.projects.create!(name: (destination["name"].presence || metadata["title"].presence || "YouTube audio").truncate(120), bpm: 120)
+        @record.user.projects.build(name: (destination["name"].presence || metadata["title"].presence || "YouTube audio").truncate(120), bpm: 120)
       end
+      # Every track of a project counts toward its owner's storage.
+      raise "Account audio quota exceeded" if Separation.storage_bytes(project.user.projects) + size > Separation::USER_QUOTA
+      project.save! if project.new_record?
       raise "Project audio quota exceeded" if Separation.storage_bytes(Project.where(id: project.id)) + size > Separation::PROJECT_QUOTA
       track = project.tracks.new(origin: "original", instrument: "other", position: (project.tracks.maximum(:position) || -1) + 1, name: (metadata["title"].presence || project.name).truncate(80), creator: @record.user, import_metadata: metadata)
       upload(blob, path) do
