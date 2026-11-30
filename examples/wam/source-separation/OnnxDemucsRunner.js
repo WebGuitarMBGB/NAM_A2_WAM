@@ -5,8 +5,8 @@ import {modelKey} from './ModelDownloadManager.js';
 const failure=(message,code)=>Object.assign(new Error(message),{code});
 
 export class OnnxDemucsRunner {
-  constructor({manager,workerFactory=backend=>new Worker(new URL(isWebNN(backend)?'./webnn-worker.js':'./onnx-worker.js',import.meta.url),{type:'module'}),timeoutMs=120000,keepAlive=false}) {
-    this.manager=manager;this.workerFactory=workerFactory;this.timeoutMs=timeoutMs;this.keepAlive=keepAlive;
+  constructor({manager,workerFactory=backend=>new Worker(new URL(isWebNN(backend)?'./webnn-worker.js':'./onnx-worker.js',import.meta.url),{type:'module'}),timeoutMs=120000,keepAlive=false,schedule}) {
+    this.manager=manager;this.schedule=schedule;this.workerFactory=workerFactory;this.timeoutMs=timeoutMs;this.keepAlive=keepAlive;
   }
   async separate(model,channels,{backend='webgpu',fallback=true,diagnostics=false,segmentSeconds=0,onProgress=()=>{},onChunk=()=>{}}={}) {
     validateSegmentSeconds(segmentSeconds);
@@ -44,9 +44,9 @@ export class OnnxDemucsRunner {
     try {
       return await new Promise((resolve,reject)=>{
         if(this.reusableIdentity!==identity){this.reusableWorker?.terminate();this.reusableWorker=null;}
-        const worker=this.worker=this.reusableWorker||new StreamingWorker(this.workerFactory(backend),8);this.reusableWorker=null;this.reject=reject;let committed=0,settled=false;
+        const worker=this.worker=this.reusableWorker||new StreamingWorker(this.workerFactory(backend),8,this.schedule?{schedule:this.schedule}:{});this.reusableWorker=null;this.reject=reject;let committed=0,settled=false;
         const fail=error=>{if(!settled){settled=true;reject(error);}};
-        const deadline=()=>{clearTimeout(timer);timer=setTimeout(()=>fail(failure('Le moteur ONNX ne répond plus. Réessayez sur CPU.','ENGINE_TIMEOUT')),this.timeoutMs);};
+        const deadline=()=>{clearTimeout(timer);timer=setTimeout(()=>worker.backlog?deadline():fail(failure('Le moteur ONNX ne répond plus. Réessayez sur CPU.','ENGINE_TIMEOUT')),this.timeoutMs);};
         deadline();worker.onerror=e=>fail(failure(e.message||'Erreur du Worker ONNX.','BACKEND_ERROR'));
         worker.onmessage=({data})=>{
           if(settled||this.cancelled||this.worker!==worker)return;

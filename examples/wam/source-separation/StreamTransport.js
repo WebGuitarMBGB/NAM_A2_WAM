@@ -49,10 +49,21 @@ export class StreamPublisher {
  }
 }
 
+// One task per call, ordered, through a MessageChannel. Unlike setTimeout, Chrome does not throttle these tasks in a
+// hidden tab, so a separation keeps its pace in the background. Node ports are referenced only while work is queued.
+export function taskScheduler(){
+ if(typeof MessageChannel!=='function')return fn=>setTimeout(fn,0);
+ const channel=new MessageChannel(),tasks=[];
+ channel.port1.onmessage=()=>{const task=tasks.shift();if(!tasks.length)channel.port1.unref?.();task?.();};channel.port1.unref?.();
+ const schedule=fn=>{tasks.push(fn);channel.port1.ref?.();channel.port2.postMessage(0);};
+ schedule.close=()=>{tasks.length=0;channel.port1.close();channel.port2.close();};
+ return schedule;
+}
+
 // Worker-compatible facade. Signals wake the consumer; there is no idle polling.
 // All queued events, including done, stay ordered behind the PCM they describe.
 export class StreamingWorker {
- constructor(worker,channels,{shared=canShareAudio(),schedule=fn=>setTimeout(fn,0),budget=READ_BUDGET}={}){
+ constructor(worker,channels,{shared=canShareAudio(),schedule=taskScheduler(),budget=READ_BUDGET}={}){
   Object.assign(this,{raw:worker,channels,shared,schedule,budget});this.queue=[];this.epoch=0;this.mode='transfer';
   worker.onmessage=event=>{if(this.dead)return;if(event.data.type!=='stream-chunk'&&!this.pending&&!this.queue.length){this.onmessage?.({data:event.data.type==='done'?{...event.data,transportMode:this.mode}:event.data});return;}this.queue.push(event.data);this.wake();};
   worker.onerror=event=>this.onerror?.(event);
@@ -66,6 +77,8 @@ export class StreamingWorker {
   }
   this.raw.postMessage(message,transfers);
  }
+ // Blocks the worker already produced but the page has not delivered yet (a hidden tab throttles the drain).
+ get backlog(){return !this.dead&&(!!this.pending||this.queue.length>0);}
  wake(){if(this.scheduled||this.dead)return;this.scheduled=true;this.schedule(()=>{this.scheduled=false;this.drain();});}
  drain(){
   if(this.dead)return;
@@ -99,5 +112,5 @@ export class StreamingWorker {
    if(this.pending||this.queue.length)this.wake();
   }catch(error){this.queue=[];this.pending=null;this.onerror?.({message:error.message});}
  }
- terminate(){this.dead=true;++this.epoch;this.queue=[];this.pending=null;this.raw.terminate();this.ring=null;}
+ terminate(){this.dead=true;this.schedule.close?.();++this.epoch;this.queue=[];this.pending=null;this.raw.terminate();this.ring=null;}
 }

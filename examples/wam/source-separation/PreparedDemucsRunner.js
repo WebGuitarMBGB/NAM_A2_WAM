@@ -5,8 +5,8 @@ import {modelKey} from './ModelDownloadManager.js';
 // A single reusable neural session for Demucs preview or BS Roformer. Changing model/backend or aborting an operation
 // destroys the worker, so an obsolete preparation can never publish audio.
 export class PreparedDemucsRunner {
-  constructor({manager,workerFactory=()=>new Worker(new URL('./preview-worker.js',import.meta.url),{type:'module'}),timeoutMs=120000}){
-    this.manager=manager;this.workerFactory=workerFactory;this.timeoutMs=timeoutMs;
+  constructor({manager,workerFactory=()=>new Worker(new URL('./preview-worker.js',import.meta.url),{type:'module'}),timeoutMs=120000,schedule}){
+    this.manager=manager;this.schedule=schedule;this.workerFactory=workerFactory;this.timeoutMs=timeoutMs;
   }
   isPrepared(model,backend){return this.identity===`${modelKey(model)}:${backend}`&&!!this.worker&&!this.pending;}
   isPreparing(model,backend){return this.preparingIdentity===`${modelKey(model)}:${backend}`&&!!this.worker;}
@@ -15,7 +15,7 @@ export class PreparedDemucsRunner {
     return new Promise((resolve,reject)=>{
       const worker=this.worker;let timer;
       const finish=(error,data)=>{clearTimeout(timer);this.pending=null;error?reject(error):resolve(data);};
-      const deadline=()=>{clearTimeout(timer);timer=setTimeout(()=>this.fail(Error('Le moteur ne répond plus.')),this.timeoutMs);};
+      const deadline=()=>{clearTimeout(timer);timer=setTimeout(()=>worker.backlog?deadline():this.fail(Error('Le moteur ne répond plus.')),this.timeoutMs);};
       this.pending={reject:error=>finish(error)};deadline();
       worker.onerror=event=>this.fail(Error(event.message||'Erreur du moteur.'));
       worker.onmessage=({data})=>{
@@ -33,7 +33,7 @@ export class PreparedDemucsRunner {
   cancel(){this.fail(new DOMException('Annulé','AbortError'));}
   async prepare(model,backend,{onProgress=()=>{}}={}){
     if(this.isPrepared(model,backend))return;
-    this.cancel();const worker=this.worker=new StreamingWorker(this.workerFactory(model),model.roles.length*2);this.preparingIdentity=`${modelKey(model)}:${backend}`;
+    this.cancel();const worker=this.worker=new StreamingWorker(this.workerFactory(model),model.roles.length*2,this.schedule?{schedule:this.schedule}:{});this.preparingIdentity=`${modelKey(model)}:${backend}`;
     try{
       if(isDirectWebNN(backend)){
         const result=await this.request({type:'prepare',modelId:model.id,backend},data=>{if(data.type==='preparation-progress')onProgress(data);});
