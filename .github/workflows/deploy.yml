@@ -83,6 +83,10 @@ jobs:
       - name: Run the JavaScript tests
         run: npm test
 
+      # ffprobe checks uploaded audio (YouTube import), as in the Dockerfile.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Run the Rails tests
         working-directory: web
         run: bin/rails test
