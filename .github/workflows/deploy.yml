@@ -46,10 +46,18 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build-wasm
-          key: wasm-${{ env.EMSDK_VERSION }}-${{ hashFiles('CMakeLists.txt', 'src/nam-wasm/**', 'tools/fetch-third-party.sh') }}
+          key: wasm-v2-${{ env.EMSDK_VERSION }}-${{ hashFiles('CMakeLists.txt', 'src/nam-wasm/**', 'tools/fetch-third-party.sh') }}
 
+      # A cached build-wasm records the emsdk path it was configured with: a
+      # first run installs emsdk in a temporary folder, later runs restore it
+      # from emsdk-cache. Start over when the recorded path no longer matches.
       - name: Build the NAM WASM
         run: |
+          emscripten_dir="$(dirname "$(command -v emcc)")"
+          if [ -f build-wasm/CMakeCache.txt ] && ! grep -qF "$emscripten_dir/" build-wasm/CMakeCache.txt; then
+            echo "build-wasm was configured with another emsdk, rebuilding from scratch"
+            rm -rf build-wasm
+          fi
           emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
           cmake --build build-wasm -j "$(nproc)"
 
