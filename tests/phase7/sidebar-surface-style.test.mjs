@@ -19,3 +19,8 @@ test('the navigation column and the rack dock share one surface, forming an L ar
   assert.match(css, /\.rack-dock > \.rack-header \{ min-height: 0;[^}]*background: var\(--tl-sidebar-bg\); \}/, 'the preset header sits on the dock surface');
   assert.doesNotMatch(css, /\.rack-dock > \.rack-header \{[^}]*--tl-workspace-header/, 'no darker header tint in the dock');
 });
+
+test('a hidden navigation entry stays hidden despite the nav item display', async () => {
+  const css = await read('host.css');
+  assert.match(css, /\.host-nav-item\[hidden\] \{ display: none; \}/, 'non-admin accounts must not see the Admin entry');
+});
