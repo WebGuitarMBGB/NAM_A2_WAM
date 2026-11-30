@@ -300,11 +300,13 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .projects-empty p { margin: 0; color: var(--tl-text-muted); font-size: var(--tl-fs-md); line-height: 1.5; }
 .projects-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; color: var(--tl-accent); background: var(--tl-accent-tint);
   border: 1px solid var(--tl-accent-border); border-radius: var(--tl-radius-md); }
-.project-timeline { --bars: 16; --playhead: 0; --loop-start: 0; --loop-end: 0; overflow: hidden; margin-bottom: var(--tl-space-4); background: var(--tl-surface-1);
-  border: 1px solid var(--tl-border); border-radius: var(--tl-radius-lg); }
+.project-timeline { --bars: 16; --playhead: 0; --loop-start: 0; --loop-end: 0; margin-bottom: var(--tl-space-4); }
 .project-timeline[hidden] { display: none; }
+/* Two cards: the transport bar (with the recording status under it), a gap, then ruler + tracks. */
 .project-timeline-head { display: flex; align-items: center; gap: var(--tl-space-4); padding: 12px 18px;
-  background: var(--tl-surface-4); border-bottom: 1px solid var(--tl-border-subtle); }
+  background: var(--tl-surface-4); border: 1px solid var(--tl-border); border-radius: var(--tl-radius-lg); }
+.project-timeline-head:has(+ .record-status-bar:not([hidden])) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.project-track-viewport { margin-top: 8px; overflow: hidden; background: var(--tl-surface-1); border: 1px solid var(--tl-border); border-radius: var(--tl-radius-lg); }
 .project-transport { display: flex; gap: 5px; }
 /* Thin vertical rule between kinds of action: transport | master | position | loop … tempo | click. */
 .project-head-sep { flex: none; width: 1px; height: 20px; margin-inline: 4px; background: var(--tl-border-subtle); }
@@ -329,7 +331,8 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 /* Ruler and lanes share the track rows' grid and the lanes' inset, so bar 1 lines up with the clips. */
 .project-ruler-row { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); height: 54px; background: var(--tl-bg);
   border-bottom: 1px solid var(--tl-border-subtle); }
-.project-ruler-row > span { border-right: 1px solid var(--tl-border-subtle); }
+/* The header column of the ruler holds Add track, so it stays in reach with the sticky ruler. */
+.project-ruler-head { display: flex; align-items: center; padding: 0 12px; border-right: 1px solid var(--tl-border-subtle); }
 .project-ruler-track { padding: 0 18px; }
 .project-ruler { position: relative; height: 100%; color: var(--tl-text-muted); font: 500 10px var(--tl-font-mono); cursor: pointer; touch-action: none;
   user-select: none; }
@@ -451,21 +454,18 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .track-row.selected .track-lane { background-color: rgba(255, 255, 255, .015); }
 .track-row.muted .track-lane, .track-row.muted .track-name { opacity: .45; }
 @media (max-width: 760px) { .track-row { grid-template-columns: minmax(0, 1fr); } .project-ruler-row { grid-template-columns: minmax(0, 1fr); }
-  .project-ruler-row > span { display: none; }
+  .project-ruler-row { height: auto; grid-template-rows: auto 54px; }
+  .project-ruler-head { padding-block: 6px; border-right: 0; border-bottom: 1px solid var(--tl-border-subtle); }
+  .project-ruler-head:has(> tl-button[hidden]) { display: none; }
   .track-lane { min-height: 70px; border-top: 1px solid var(--tl-border-subtle); } }
-/* Empty project: one centred call to action; the Add track row below waits for a first track. */
+/* Empty project: one centred call to action; the ruler and its Add track wait for a first track. */
 .project-timeline.no-tracks .project-ruler-row, .project-timeline.no-tracks .timeline-overlay { display: none; }
 .project-tracks-empty { display: grid; justify-items: center; gap: var(--tl-space-3); padding: var(--tl-space-7) var(--tl-space-6); text-align: center; }
 .project-tracks-empty[hidden] { display: none; }
 .project-tracks-empty h3 { margin: 0; font-size: var(--tl-fs-lg); font-weight: 600; }
 .project-tracks-empty p { margin: 0; color: var(--tl-text-muted); font-size: var(--tl-fs-md); line-height: 1.5; }
 .project-tracks-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--tl-space-2); margin-top: var(--tl-space-1); }
-.project-tracks-empty-actions[hidden], .project-tracks-empty:not([hidden]) + .project-add-track-row { display: none; }
-/* Add track: a row under the last track, aligned with the track headers. */
-.project-add-track-row { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); border-top: 1px solid var(--tl-border-subtle); }
-.project-add-track-row tl-button { justify-self: start; margin: 8px 12px; }
-.project-add-track-row:has(> tl-button[hidden]) { display: none; }
-@media (max-width: 760px) { .project-add-track-row { grid-template-columns: minmax(0, 1fr); } }
+.project-tracks-empty-actions[hidden] { display: none; }
 .project-dialog .project-bpm-field { display: flex; align-items: center; gap: var(--tl-space-2); }
 .project-dialog .project-bpm-field input { max-width: 110px; }
 .project-dialog .project-bpm-field strong { color: var(--tl-text-muted); font: 500 var(--tl-fs-xs) var(--tl-font-mono); }
@@ -626,8 +626,6 @@ body[data-workspace="projects"] .studio-separation-actions tl-button { height: 3
   body[data-workspace="projects"] .project-track-viewport > * { flex: none; }
   body[data-workspace="projects"] .project-track-viewport > .project-tracks-empty { flex: 1 0 auto; align-content: center; }
   body[data-workspace="projects"] .project-ruler-row { position: sticky; top: 0; z-index: 6; }
-  /* Add track stays reachable at the bottom of a long track list, like the ruler at the top. */
-  body[data-workspace="projects"] .project-add-track-row { position: sticky; bottom: 0; z-index: 6; background: var(--tl-surface-1); }
   body[data-workspace="projects"] .projects-empty { margin: auto; }
 }
 @media (max-width: 1099px), (max-height: 649px) {
@@ -668,7 +666,8 @@ body[data-workspace="projects"] .project-master input { width:80px; }
 #projectRecord { color: var(--tl-danger); }
 #projectRecord[aria-pressed="true"] { color: var(--tl-danger); background: var(--tl-danger-tint); border-color: var(--tl-danger); }
 #projectRecord[disabled] { opacity: .65; }
-.record-status-bar { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--tl-border-subtle); font-size: 11px; color: var(--tl-text-muted); }
+.record-status-bar { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 5px 12px; background: var(--tl-surface-1); border: 1px solid var(--tl-border); border-top: 0;
+  border-radius: 0 0 var(--tl-radius-lg) var(--tl-radius-lg); font-size: 11px; color: var(--tl-text-muted); }
 .record-status-bar[hidden] { display: none; }
 .record-status-bar strong { color: var(--tl-text); flex: 0 1 auto; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .record-status-bar #recordStatus { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -154,9 +154,11 @@ export class ProjectsWorkspace extends EventTarget {
     });
     // The track area is focusable to scroll with the keyboard. A click focuses it too, and Chrome then
     // shows its focus ring at the first key press: keep the ring for focus that came from Tab.
+    // Leaving the browser tab blurs it too, and Chrome restores the focus on return: keep the
+    // pointer mark across that round trip (the page no longer has focus during such a blur).
     const viewport = this.$('projectTrackViewport');
     viewport?.addEventListener('pointerdown', () => { viewport.dataset.pointerFocus = ''; });
-    viewport?.addEventListener('blur', () => { delete viewport.dataset.pointerFocus; });
+    viewport?.addEventListener('blur', () => { if (document.hasFocus()) delete viewport.dataset.pointerFocus; });
     player?.addEventListener('statechange', () => this.renderTransport());
     player?.addEventListener('load', ({detail: {id, buffer}}) => {
       this.maybeDetectTempo(id,buffer);

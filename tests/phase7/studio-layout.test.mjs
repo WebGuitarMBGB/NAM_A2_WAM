@@ -18,16 +18,20 @@ test('one import/new control in the persistent Studio toolbar; ruler and tracks 
   assert.match(html, /class="project-track-viewport"[^>]*aria-label="Tracks and timeline"[^>]*tabindex="0"/);
   const viewport=html.slice(html.indexOf('class="project-track-viewport"'));
   assert.ok(viewport.indexOf('project-ruler-row')<viewport.indexOf('id="projectTracks"'));
-  // Add track sits under the last track, not in the header.
+  // Add track sits in the ruler's header column (sticky with the ruler), not in the page header.
   assert.doesNotMatch(header,/id="projectAddTrack"/);
-  assert.ok(viewport.indexOf('id="projectTracks"')<viewport.indexOf('id="projectAddTrack"'));
-  // An empty project offers both ways in (record or import); the Add track row waits for a first track.
-  const empty=viewport.slice(viewport.indexOf('id="projectTracksEmpty"'),viewport.indexOf('class="project-add-track-row"'));
+  const rulerRow=viewport.slice(viewport.indexOf('class="project-ruler-row"'),viewport.indexOf('id="projectTracks"'));
+  assert.ok(rulerRow.indexOf('id="projectAddTrack"')>=0 && rulerRow.indexOf('id="projectAddTrack"')<rulerRow.indexOf('id="projectRuler"'));
+  assert.doesNotMatch(html,/project-add-track-row/);
+  // An empty project offers both ways in (record or import); the ruler and its Add track wait for a first track.
+  const empty=viewport.slice(viewport.indexOf('id="projectTracksEmpty"'));
   assert.match(empty,/id="projectEmptyAddTrack"/);assert.match(empty,/id="projectEmptyImport"/);
   const css=await readFile(new URL('../../examples/wam/host.css',import.meta.url),'utf8');
-  assert.match(css,/\.project-tracks-empty:not\(\[hidden\]\) \+ \.project-add-track-row \{ display: none; \}/);
+  assert.match(css,/\.project-timeline\.no-tracks \.project-ruler-row/);
   const js=await readFile(new URL('../../examples/wam/projects/ProjectsWorkspace.js',import.meta.url),'utf8');
   assert.doesNotMatch(js,/add one from an audio file/);
+  // A pointer-focused track area keeps its ring hidden when the browser tab is left and restored.
+  assert.match(js,/addEventListener\('blur', \(\) => \{ if \(document\.hasFocus\(\)\) delete viewport\.dataset\.pointerFocus; \}\)/);
   // Studio home: no project open, so no rack dock and no track hint at the bottom.
   assert.match(css,/body\[data-workspace="projects"\] \.rack-dock\[data-no-project\] \{ display: none; \}/);
   assert.match(js,/toggleAttribute\('data-no-project', !this\.project\)/);
