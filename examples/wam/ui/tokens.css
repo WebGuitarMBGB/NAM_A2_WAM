@@ -47,6 +47,10 @@
   /* States */
   --tl-danger: #d07a6a;
   --tl-danger-tint: #2a1d1b;
+  /* Filled destructive buttons: --tl-danger is too light for white text on dark themes. */
+  --tl-danger-solid: #b8433a;
+  --tl-danger-solid-hover: #a3372f;
+  --tl-on-danger: #ffffff;
   --tl-warning: #d4b449;
   --tl-success: #73d69b;
   --tl-meter-ok: #83b94d;
@@ -125,7 +129,8 @@
   --tl-accent: #006b66; --tl-accent-hover: #005651; --tl-on-accent: #ffffff;
   --tl-accent-glow: rgba(0,107,102,.25); --tl-accent-tint: #e1f2ed; --tl-accent-tint-strong: #cbe6de; --tl-accent-border: #58998d;
   --tl-accent-muted: #376d61; --tl-accent-muted-strong: #28594f; --tl-accent-muted-tint: #dfeee7;
-  --tl-danger: #a62c34; --tl-danger-tint: #fbe5e5; --tl-warning: #805500; --tl-success: #1c714b;
+  --tl-danger: #a62c34; --tl-danger-tint: #fbe5e5;
+  --tl-danger-solid: #a62c34; --tl-danger-solid-hover: #8c232a; --tl-on-danger: #ffffff; --tl-warning: #805500; --tl-success: #1c714b;
   --tl-meter-ok: #347d30; --tl-meter-warn: #976900; --tl-meter-clip: #b53135;
   --tl-shadow-module: 0 8px 22px rgba(28,50,60,.09); --tl-shadow-panel: 0 12px 36px rgba(28,50,60,.08);
   --tl-shadow-modal: 0 24px 70px rgba(28,50,60,.22); --tl-glow-accent: none;

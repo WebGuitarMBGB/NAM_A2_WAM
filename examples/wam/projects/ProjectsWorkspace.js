@@ -283,7 +283,7 @@ export class ProjectsWorkspace extends EventTarget {
     if (!this.project) { this.render(); return true; }
     if (this.saving || this.recording?.busy) return false;
     if (this.dirty) {
-      const discard = await confirmDialog({title: 'Discard unsaved changes?', message: `“${this.project.name}” has unsaved changes.`, confirmLabel: 'Discard'});
+      const discard = await confirmDialog({title: 'Discard unsaved changes?', message: `“${this.project.name}” has unsaved changes.`, confirmLabel: 'Discard', danger: true});
       if (!discard) return false;
     }
     if (!await this.confirmPreviewDiscard()) return false;
@@ -297,7 +297,7 @@ export class ProjectsWorkspace extends EventTarget {
     if (this.saving || this.recording?.busy) return this.renderHome();
     if (confirm && this.dirty && String(id) !== String(this.project?.id)) {
       const discard = await confirmDialog({title: 'Discard unsaved changes?', message: `“${this.project.name}” has unsaved changes.`,
-        confirmLabel: 'Discard'});
+        confirmLabel: 'Discard', danger: true});
       if (!discard) return this.render();
     }
     if (confirm && String(id) !== String(this.project?.id) && !await this.confirmPreviewDiscard()) return this.render();
@@ -317,7 +317,7 @@ export class ProjectsWorkspace extends EventTarget {
   async confirmSavedMixDiscard() {
     if (!this.dirty) return true;
     const project = this.project, epoch = this.accountLoadEpoch;
-    const discard = await confirmDialog({title:'Discard unsaved mix?', message:'Save project first to keep your mixer changes.',confirmLabel:'Discard changes'});
+    const discard = await confirmDialog({title:'Discard unsaved mix?', message:'Save project first to keep your mixer changes.',confirmLabel:'Discard changes', danger: true});
     if (this.project !== project || this.accountLoadEpoch !== epoch) return false;
     if (discard) this.history?.clear();
     return discard;
@@ -601,7 +601,7 @@ export class ProjectsWorkspace extends EventTarget {
   async leave() {
     const {project} = this;
     const owner = project.owner?.name || 'Its owner';
-    const confirmed = await confirmDialog({title: 'Leave project?', confirmLabel: 'Leave',
+    const confirmed = await confirmDialog({title: 'Leave project?', confirmLabel: 'Leave', danger: true,
       message: `“${project.name}” will no longer be listed for you. ${owner} can share it with you again.`});
     if (!confirmed) return;
     try {
@@ -636,7 +636,7 @@ export class ProjectsWorkspace extends EventTarget {
     const project = this.project, epoch = this.accountLoadEpoch;
     const track = timelineTracks(project).find(entry => entry.id === id);
     if (!this.canEditTrack(track) || this.saving || this.recording?.busy || this.separation?.busy || this.separation?.result) return;
-    const confirmed = await confirm({title: 'Delete track?', confirmLabel: 'Delete',
+    const confirmed = await confirm({title: 'Delete track?', confirmLabel: 'Delete', danger: true,
       message: this.recording?.pending.has(id)
         ? `Remove “${track.name}” from the timeline and mix? Its unsaved take stays in RAM while retained by Undo history (the last two audio operations).`
         : `Remove “${track.name}” from the timeline and mix? Its audio is kept in history. You can restore it from Options.`});
@@ -1006,7 +1006,7 @@ export class ProjectsWorkspace extends EventTarget {
           } finally { role.select.disabled = false; }
         };
         const remove = document.createElement('tl-icon-button');
-        Object.entries({icon: 'close', size: 'sm', variant: 'ghost', 'aria-label': `Stop sharing with ${who}`, title: 'Stop sharing'})
+        Object.entries({icon: 'close', size: 'sm', variant: 'danger', 'aria-label': `Stop sharing with ${who}`, title: 'Stop sharing'})
           .forEach(([key, value]) => remove.setAttribute(key, value));
         remove.onclick = async () => {
           remove.setAttribute('disabled', '');
@@ -1252,7 +1252,7 @@ export class ProjectsWorkspace extends EventTarget {
   // Delete from the open project's ⋯ menu (owner only): confirm, delete, then back to Home.
   async deleteProject(project = this.project) {
     if (!project?.owned || this.saving || this.separation?.busy || this.recording?.busy) return;
-    const confirmed = await confirmDialog({title: 'Delete project?', confirmLabel: 'Delete',
+    const confirmed = await confirmDialog({title: 'Delete project?', confirmLabel: 'Delete', danger: true,
       message: `“${project.name}”, its ${plural(projectTrackCount(project), 'track')} and their audio files will be deleted.`});
     if (!confirmed) return;
     try {

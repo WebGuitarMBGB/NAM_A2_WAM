@@ -120,10 +120,11 @@
 <tl-icon-button icon="trash" variant="danger" aria-label="Delete"></tl-icon-button>
 <tl-icon-button icon="edit" size="sm" variant="ghost" aria-label="Edit"></tl-icon-button>
 <tl-icon-button icon="close" disabled aria-label="Close"></tl-icon-button>`],
-      ['tl-menu', 'Rare actions behind a ⋯ button; items are plain buttons, hidden ones are skipped', `<tl-menu label="More project actions">
+      ['tl-menu', 'Rare actions behind a ⋯ button; items are plain buttons, hidden ones are skipped, .tl-menu-danger for delete or leave', `<tl-menu label="More project actions">
   <button type="button"><tl-icon name="audio" size="15"></tl-icon>Import audio</button>
   <button type="button"><tl-icon name="undo" size="15"></tl-icon>Reset mix</button>
   <button type="button" disabled><tl-icon name="close" size="15"></tl-icon>Leave project</button>
+  <button class="tl-menu-danger" type="button"><tl-icon name="trash" size="15"></tl-icon>Delete project</button>
 </tl-menu>`],
       ['tl-badge', 'Status dot, live glow, tones, eyebrow variant', `<tl-badge dot live tone="accent">Audio engine ready</tl-badge>
 <tl-badge dot tone="success">Connected</tl-badge>

@@ -10,8 +10,8 @@ export function createDialog({title, eyebrow = '', className = ''}) {
 
 export const actionsRow = modalActions;
 
-export function button(label, {type = 'button', primary = false, value = ''} = {}) {
-  return modalButton(label, {type, value, variant: primary ? 'primary' : ''});
+export function button(label, {type = 'button', primary = false, danger = false, value = ''} = {}) {
+  return modalButton(label, {type, value, variant: danger ? 'danger' : primary ? 'primary' : ''});
 }
 
 // Resolves with the trimmed text, or null when cancelled.
@@ -40,7 +40,8 @@ export function promptDialog({title, label, value = '', confirmLabel = 'Save', m
   });
 }
 
-export function confirmDialog({title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel'}) {
+// danger: the confirm button is red, for actions that delete or discard work.
+export function confirmDialog({title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false}) {
   return new Promise((resolve) => {
     const {dialog, body} = createDialog({title});
     const text = document.createElement('p');
@@ -48,7 +49,7 @@ export function confirmDialog({title, message, confirmLabel = 'Confirm', cancelL
     const form = document.createElement('form');
     form.method = 'dialog';
     const cancel = button(cancelLabel, {type: 'submit', value: 'cancel'});
-    form.append(actionsRow(cancel, button(confirmLabel, {type: 'submit', primary: true, value: 'ok'})));
+    form.append(actionsRow(cancel, button(confirmLabel, {type: 'submit', primary: true, danger, value: 'ok'})));
     body.append(text, form);
     dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), {once: true});
     dialog.showModal();

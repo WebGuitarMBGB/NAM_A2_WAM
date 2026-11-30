@@ -12,8 +12,10 @@
 .tl-btn:disabled { opacity: .35; cursor: not-allowed; }
 .tl-btn-primary { border-color: var(--tl-accent); background: var(--tl-accent); color: var(--tl-on-accent); box-shadow: var(--tl-glow-accent); }
 .tl-btn-primary:hover { border-color: var(--tl-accent-hover); background: var(--tl-accent-hover); color: var(--tl-on-accent); }
-.tl-btn-danger { color: var(--tl-danger); }
-.tl-btn-danger:hover { border-color: var(--tl-danger); background: var(--tl-danger-tint); color: var(--tl-danger); }
+.tl-btn-danger { border-color: var(--tl-danger-solid); background: var(--tl-danger-solid); color: var(--tl-on-danger); }
+.tl-btn-danger:hover { border-color: var(--tl-danger-solid-hover); background: var(--tl-danger-solid-hover); color: var(--tl-on-danger); }
+/* Disabled: the neutral button look, red only when the action is available. */
+.tl-btn-danger:disabled { border-color: var(--tl-border); background: var(--tl-surface-3); color: var(--tl-text-2); }
 
 .tl-modal { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: auto; color: var(--tl-text);
   background: var(--tl-surface-2); border: 1px solid var(--tl-border-strong); border-radius: var(--tl-radius-xl); box-shadow: var(--tl-shadow-modal);
@@ -84,5 +86,8 @@ tl-menu > button { display: flex; align-items: center; gap: 8px; width: 100%; mi
   border: 0; border-radius: var(--tl-radius-sm); background: none; color: var(--tl-text-2); box-shadow: none;
   font: 500 12px/1.2 var(--tl-font-ui); text-align: left; white-space: nowrap; cursor: pointer; }
 tl-menu > button:hover, tl-menu > button:focus-visible { border: 0; background: var(--tl-surface-5); color: var(--tl-text); outline: none; box-shadow: none; }
+/* Destructive items (delete, leave): red text, red tint on hover. */
+tl-menu > button.tl-menu-danger { color: var(--tl-danger); }
+tl-menu > button.tl-menu-danger:hover, tl-menu > button.tl-menu-danger:focus-visible { background: var(--tl-danger-tint); color: var(--tl-danger); }
 tl-menu > button[hidden] { display: none; }
 tl-menu > button:disabled { opacity: .4; background: none; cursor: not-allowed; }

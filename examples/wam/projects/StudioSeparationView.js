@@ -163,7 +163,7 @@ export class StudioSeparationView {
     const w = this.workspace;
     if (w.saving) return;
     const {confirmDialog} = await import('../account/dialogs.js');
-    if (!await confirmDialog({title:'Discard unfinished upload?',message:'Only the unfinished upload will be removed. Published instruments and the original remain.',confirmLabel:'Discard upload'})) return;
+    if (!await confirmDialog({title:'Discard unfinished upload?',message:'Only the unfinished upload will be removed. Published instruments and the original remain.',confirmLabel:'Discard upload', danger: true})) return;
     try {
       await w.api.discardSeparation(w.project.id,id);
       w.project.separations = w.project.separations.filter(batch => batch.id !== id);
@@ -203,7 +203,7 @@ export class StudioSeparationView {
           const finish = document.createElement('button'); finish.textContent = 'Finish saving';
           finish.onclick = () => this.finishStaged(batch.id); row.append(finish);
         }
-        const discard = document.createElement('button'); discard.textContent = 'Discard unfinished upload';
+        const discard = document.createElement('button'); discard.className = 'tl-btn-danger'; discard.textContent = 'Discard unfinished upload';
         discard.onclick = () => this.discardStaged(batch.id); row.append(discard);
         this.$('studioUnfinished').append(row);
       }

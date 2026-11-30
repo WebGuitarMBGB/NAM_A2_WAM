@@ -156,7 +156,7 @@ this.$('file').addEventListener('change',()=>{const file=this.$('file').files[0]
  }
  async deleteTrack(){
   const entry=this.editableEntry;if(!entry||this.engine.loading)return;
-  if(!await confirmDialog({title:'Delete backing track?',message:`"${entry.title}" will be removed from My tracks and its audio deleted from the server. This cannot be undone.`,confirmLabel:'Delete'}))return;
+  if(!await confirmDialog({title:'Delete backing track?',message:`"${entry.title}" will be removed from My tracks and its audio deleted from the server. This cannot be undone.`,confirmLabel:'Delete', danger: true}))return;
   await this.library.remove(entry.id);
   if(this.engine.track?.id===entry.id)this.engine.clear();
   this.setView('library');this.renderList();this.sync();toast('Backing track deleted');

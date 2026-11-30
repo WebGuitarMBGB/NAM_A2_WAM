@@ -18,8 +18,10 @@ const styles = `
   :host([variant="primary"]:hover) { background: var(--tl-accent-hover); border-color: var(--tl-accent-hover); }
   :host([variant="ghost"]) { border-color: transparent; background: none; color: var(--tl-text-muted); }
   :host([variant="ghost"]:hover) { color: var(--tl-accent); }
-  :host([variant="danger"]) { color: var(--tl-danger); }
-  :host([variant="danger"]:hover) { border-color: var(--tl-danger); background: var(--tl-danger-tint); }
+  :host([variant="danger"]) { border-color: var(--tl-danger-solid); background: var(--tl-danger-solid); color: var(--tl-on-danger); }
+  :host([variant="danger"]:hover) { border-color: var(--tl-danger-solid-hover); background: var(--tl-danger-solid-hover); color: var(--tl-on-danger); }
+  /* Disabled: the neutral button look, red only when the action is available. */
+  :host([variant="danger"][disabled]) { border-color: var(--tl-border); background: var(--tl-surface-3); color: var(--tl-text-2); }
   :host([aria-pressed="true"]), :host([aria-expanded="true"]) { border-color: var(--tl-accent-border); background: var(--tl-accent-tint); color: var(--tl-accent); }
   /* A latched primary (e.g. live input on) keeps the latched look on hover, not accent-on-accent. */
   :host([variant="primary"][aria-pressed="true"]), :host([variant="primary"][aria-pressed="true"]:hover) { box-shadow: none;

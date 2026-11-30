@@ -128,7 +128,7 @@ body[data-host-nav="collapsed"] .host-nav-toggle tl-icon { transform: rotate(-90
 .account-local { margin-top: 2px; color: var(--tl-text-muted); font-size: var(--tl-fs-sm); }
 .account-identity { display: flex; align-items: center; gap: var(--tl-space-3); margin-top: var(--tl-space-4); padding: var(--tl-space-3);
   background: var(--tl-surface-1); border: 1px solid var(--tl-border-subtle); border-radius: var(--tl-radius-md); }
-.account-sign-out { flex: none; border-color: color-mix(in srgb, var(--tl-danger) 55%, transparent); }
+.account-sign-out { flex: none; }
 .account-identity strong { color: var(--tl-text); font-size: var(--tl-fs-md); font-weight: 600; overflow-wrap: anywhere; }
 .account-synced { display: grid; gap: 1px; margin: 0; padding: 0; overflow: hidden; list-style: none; border: 1px solid var(--tl-border-subtle); border-radius: var(--tl-radius-md); }
 .account-synced li { display: grid; gap: 3px; padding: 10px var(--tl-space-3); background: var(--tl-surface-1); }

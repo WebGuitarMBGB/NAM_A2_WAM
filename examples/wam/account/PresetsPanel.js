@@ -445,7 +445,7 @@ export default class PresetsPanel extends EventTarget {
 
   async remove(preset) {
     if(this.externalEditor)return;
-    if (!await confirmDialog({title: 'Delete preset', message: `Delete “${preset.name}”? This cannot be undone.`, confirmLabel: 'Delete'})) return;
+    if (!await confirmDialog({title: 'Delete preset', message: `Delete “${preset.name}”? This cannot be undone.`, confirmLabel: 'Delete', danger: true})) return;
     try {
       await this.store.delete(preset.id);
       if (this.activeId === preset.id) this.setActive(null);

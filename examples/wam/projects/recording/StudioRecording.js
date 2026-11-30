@@ -251,7 +251,7 @@ export class StudioRecording {
   async discard() {
     const w=this.workspace,id=w.selectedId,take=this.pending.get(id),project=w.project;
     if(!take||this.busy||w.saving)return;
-    if(!await confirmDialog({title:'Discard unsaved take?',message:'Restore the last saved audio and sound on this track? You can undo this discard while it remains in the two-operation audio history.',confirmLabel:'Discard take'}))return;
+    if(!await confirmDialog({title:'Discard unsaved take?',message:'Restore the last saved audio and sound on this track? You can undo this discard while it remains in the two-operation audio history.',confirmLabel:'Discard take', danger: true}))return;
     if(this.pending.get(id)!==take||w.project!==project||this.busy||w.saving)return;
     const epoch=w.accountLoadEpoch,before=structuredClone(w.selectedTrack),saved=w.saved.tracks.find(t=>t.id===id),after={...before,...Object.fromEntries(RECORDING_FIELDS.map(key=>[key,saved[key]??null]))};
     this.pending.delete(id);w.setTracks(project.tracks.map(t=>t.id===id?after:t),{label:null});w.timeline.setWave(id,null);

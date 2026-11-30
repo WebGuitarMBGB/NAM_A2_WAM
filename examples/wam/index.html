@@ -76,7 +76,7 @@
           <tl-button id="playSeparate" size="sm" disabled>Separate instruments</tl-button>
           <tl-menu id="playMore" label="More backing track actions">
             <button id="playDownload" type="button" title="Download the entire source as MP3, without the live guitar or playback settings"><tl-icon name="download" size="15"></tl-icon>Download MP3</button>
-            <button id="playDelete" type="button" aria-haspopup="dialog" hidden><tl-icon name="trash" size="15"></tl-icon>Delete</button>
+            <button id="playDelete" class="tl-menu-danger" type="button" aria-haspopup="dialog" hidden><tl-icon name="trash" size="15"></tl-icon>Delete</button>
           </tl-menu>
         </div>
       </header>
@@ -123,8 +123,8 @@
             <button id="studioUseMix" type="button" aria-haspopup="dialog" hidden disabled><tl-icon name="play" size="15"></tl-icon>Export to play along</button>
             <button id="projectMenuImport" type="button" aria-haspopup="dialog" hidden><tl-icon name="audio" size="15"></tl-icon>Import audio</button>
             <button id="projectResetMix" type="button" title="Drop your own mix and hear the tracks as everyone does" hidden><tl-icon name="undo" size="15"></tl-icon>Back to shared mix</button>
-            <button id="projectLeave" type="button" aria-haspopup="dialog" title="Stop seeing this project" hidden><tl-icon name="close" size="15"></tl-icon>Leave project</button>
-            <button id="projectDelete" type="button" aria-haspopup="dialog" hidden><tl-icon name="trash" size="15"></tl-icon>Delete project</button>
+            <button id="projectLeave" class="tl-menu-danger" type="button" aria-haspopup="dialog" title="Stop seeing this project" hidden><tl-icon name="close" size="15"></tl-icon>Leave project</button>
+            <button id="projectDelete" class="tl-menu-danger" type="button" aria-haspopup="dialog" hidden><tl-icon name="trash" size="15"></tl-icon>Delete project</button>
           </tl-menu>
         </div>
       </header>
@@ -196,7 +196,7 @@
               <h3>Recording</h3><p class="host-help">Input monitoring and arming are independent. Record starts immediately with the count-in configured below. Re-recording replaces only the captured interval; Undo keeps two audio operations.</p>
               <label class="project-count-in">Count-in <tl-select size="sm"><select id="projectCountIn" aria-label="Recording count-in"><option value="0">Off</option><option value="1" selected>1 bar</option><option value="2">2 bars</option></select></tl-select></label>
               <p id="recordSettingsTrack" class="host-help"></p>
-              <div class="record-actions"><tl-button id="recordCurrentTone" size="sm" variant="ghost">Use current Play sound</tl-button><tl-button id="recordDiscard" size="sm" variant="ghost" hidden>Discard unsaved take</tl-button></div>
+              <div class="record-actions"><tl-button id="recordCurrentTone" size="sm" variant="ghost">Use current Play sound</tl-button><tl-button id="recordDiscard" size="sm" variant="danger" hidden>Discard unsaved take</tl-button></div>
               <label>Manual compensation (ms)<input id="recordCompensation" aria-label="Recording latency compensation in milliseconds" type="number" min="0" max="2000" step="any" value="14"></label>
               <label>Calibration output<tl-select size="sm"><select id="recordCalibrationOutput" aria-label="Calibration output"><option value="0">Output 1 · Left</option><option value="1">Output 2 · Right</option></select></tl-select></label>
               <div class="record-actions"><tl-button id="recordCalibrate">Calibrate input latency</tl-button><tl-button id="recordUseCalibration" hidden>Use saved calibration</tl-button><tl-button id="recordResetCalibration" variant="ghost">Reset to 14 ms</tl-button></div>
@@ -236,7 +236,7 @@
         </div>
         <div class="rack-chains" id="chainToggleSlot"></div>
         <div class="preset-header-actions" id="presetHeaderActions" hidden>
-          <tl-button id="presetDelete" size="sm" icon="trash" disabled>Delete</tl-button>
+          <tl-button id="presetDelete" size="sm" variant="danger" icon="trash" disabled>Delete</tl-button>
           <tl-button id="presetSaveButton" size="sm" variant="primary" icon="save">Save Preset</tl-button>
         </div>
         <tl-icon-button class="rack-dock-toggle" id="rackDockToggle" icon="chevron" size="sm" variant="ghost" aria-controls="rackCanvas" aria-expanded="true" aria-label="Collapse the rack" title="Collapse the rack"></tl-icon-button>

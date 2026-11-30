@@ -11,6 +11,8 @@ const styles = `
   :host([disabled]) { opacity: .35; cursor: not-allowed; pointer-events: none; }
   :host([size="sm"]) { width: 28px; height: 28px; border-radius: var(--tl-radius-sm); }
   :host([variant="ghost"]) { border-color: transparent; background: none; }
+  /* Danger icons stay quiet in toolbars and rows: ghost at rest, red on hover. */
+  :host([variant="danger"]) { border-color: transparent; background: none; }
   :host([variant="danger"]:hover) { border-color: var(--tl-danger); background: var(--tl-danger-tint); color: var(--tl-danger); }
   :host([aria-pressed="true"]), :host([aria-expanded="true"]) { border-color: var(--tl-accent-border); background: var(--tl-accent-tint); color: var(--tl-accent); }
 `;
