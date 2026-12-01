@@ -28,17 +28,15 @@ export default class LocalDataImport {
     return favorites;
   }
 
-  // Resolves with {favorites} (a count),
-  // or null when declined or, for the automatic offer, when there is nothing
-  // to import. force: asked from Settings > Account, even if offered before;
-  // an empty browser then resolves with zero counts.
-  async offer({force = false} = {}) {
+  // Resolves with {favorites} (a count), or null when already offered,
+  // declined, or when there is nothing to import.
+  async offer() {
     const user = this.account.user;
-    if (!user || (!force && this.offered(user))) return null;
+    if (!user || this.offered(user)) return null;
     const favorites = await this.collect();
     if (!favorites.length) {
       this.markOffered(user);
-      return force ? {favorites: 0} : null;
+      return null;
     }
 
     const confirmed = await this.confirm({title: 'Import this browser’s data?',

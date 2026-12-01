@@ -37,6 +37,7 @@ Rails.application.routes.draw do
       delete "", on: :collection, action: :destroy_by_ref
     end
     resource :preferences, only: %i[show update]
+    resource :profile, only: :update
     resource :import, only: :create
     resources :projects, except: %i[new edit] do
       post :from_backing, on: :collection

@@ -38,3 +38,5 @@ body { font-size: 14px; }
 .admin-toggle span { display: grid; gap: 2px; }
 .admin-toggle small { color: var(--auth-text-2); font-size: 12px; }
 .admin-form .auth-button { justify-self: start; }
+.admin-card + .admin-card { margin-top: 16px; }
+.admin-name-form { gap: 8px; margin: 0; }

@@ -40,11 +40,17 @@ class SignInToken < ApplicationRecord
   def expired? = expires_at <= Time.current
 
   # Single use, race-safe: only the request that flips used_at signs in.
-  def consume
+  # A first sign-in creates the account with the given name. Without a valid
+  # name it returns the unsaved user and its errors, and the token stays usable.
+  def consume(first_name: nil, last_name: nil)
+    user = User.find_by(email:) || User.new(email:, first_name:, last_name:)
+    return user if user.new_record? && user.invalid?
+
     claimed = self.class.active.where(id:).update_all(used_at: Time.current)
     return unless claimed == 1
 
-    User.find_or_create_by!(email:)
+    user.save! if user.new_record?
+    user
   rescue ActiveRecord::RecordNotUnique
     User.find_by!(email:) # concurrent first sign-in for the same address
   end

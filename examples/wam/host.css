@@ -126,19 +126,16 @@ body[data-host-nav="collapsed"] .host-nav-toggle tl-icon { transform: rotate(-90
 .account-chip-text { display: flex; flex-direction: column; min-width: 0; }
 .account-identity > span:nth-child(2) { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .account-chip strong { max-width: 180px; overflow: hidden; font-size: var(--tl-fs-control); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.account-chip small { max-width: 180px; overflow: hidden; color: var(--tl-text-muted); font-size: var(--tl-fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 .account-local { margin-top: 2px; color: var(--tl-text-muted); font-size: var(--tl-fs-sm); }
 .account-identity { display: flex; align-items: center; gap: var(--tl-space-3); margin-top: var(--tl-space-4); padding: var(--tl-space-3);
   background: var(--tl-surface-1); border: 1px solid var(--tl-border-subtle); border-radius: var(--tl-radius-md); }
 .account-sign-out { flex: none; }
+.account-name-form { grid-template-columns: 1fr 1fr; gap: var(--tl-space-3); margin-top: var(--tl-space-5); }
+.account-name-field { display: grid; gap: 6px; }
+.account-name-footer { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: var(--tl-space-3); }
+.account-name-footer .host-help { margin: 0; }
 .account-identity strong { color: var(--tl-text); font-size: var(--tl-fs-md); font-weight: 600; overflow-wrap: anywhere; }
-.account-synced { display: grid; gap: 1px; margin: 0; padding: 0; overflow: hidden; list-style: none; border: 1px solid var(--tl-border-subtle); border-radius: var(--tl-radius-md); }
-.account-synced li { display: grid; gap: 3px; padding: 10px var(--tl-space-3); background: var(--tl-surface-1); }
-.account-synced li + li { border-top: 1px solid var(--tl-border-subtle); }
-.account-synced strong, .account-browser-data strong { color: var(--tl-text-1); font-size: var(--tl-fs-sm); font-weight: 600; }
-.account-synced span, .account-browser-data span { color: var(--tl-text-muted); font-size: var(--tl-fs-xs); line-height: 1.45; }
-.account-browser-data { display: flex; align-items: center; justify-content: space-between; gap: var(--tl-space-4); margin-top: var(--tl-space-4);
-  padding: var(--tl-space-3); border: 1px dashed var(--tl-border); border-radius: var(--tl-radius-md); }
-.account-browser-data > div { display: grid; gap: 3px; }
 
 /* Settings dialog (SettingsView.js): section nav + content, as in the mockup. */
 .tl-modal-body > .settings-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); min-height: 340px; margin: -20px -20px 0; border-bottom: 1px solid var(--tl-border-subtle); }
@@ -166,7 +163,7 @@ body[data-host-nav="collapsed"] .host-nav-toggle tl-icon { transform: rotate(-90
 @media (max-width: 560px) {
   .tl-modal-body > .settings-layout { grid-template-columns: minmax(0, 1fr); }
   .settings-layout nav { grid-auto-flow: column; border-right: 0; border-bottom: 1px solid var(--tl-border-subtle); }
-  .account-browser-data { flex-direction: column; align-items: stretch; }
+  .account-name-form { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Topbar tool shortcut hint (Tuner T). */

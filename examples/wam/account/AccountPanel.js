@@ -3,33 +3,29 @@ import {actionsRow, button, createDialog} from './dialogs.js';
 
 // Topbar account control (#accountPanel): "Sign in" for guests, an avatar
 // chip once signed in, and the Account section of the settings dialog
-// (identity, what is synced, import of this browser's guest data, sign out),
-// which the chip opens. Sign-in and sign-up are one flow: email -> link by
-// mail. The link, opened on this computer, signs in another tab which
-// notifies this one via BroadcastChannel.
-export const initials = (email = '') => {
+// (identity, sign out, the first and last name form), which the chip opens. Sign-in and sign-up are one flow: email -> link by
+// mail, the name being asked on the link's page for a new account. The link,
+// opened on this computer, signs in another tab which notifies this one via
+// BroadcastChannel.
+
+// "Gui Besse" -> "GB"; without both names, from the email's local part.
+export const initials = ({firstName = '', lastName = '', email = ''} = {}) => {
+  const first = [...firstName.trim()][0], last = [...lastName.trim()][0];
+  if (first && last) return (first + last).toUpperCase();
   const words = email.split('@')[0].split(/[._+-]+/u).filter(Boolean);
   return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
 };
 
-const SYNCED = [['Presets', 'Every rack you save, with both chains and their pedals.'],
-  ['Favorites', 'NAM models and impulse responses marked with a star.']];
+export const displayName = (user) => user?.name || [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
+const NAME_MAX = 50; // User::NAME_MAX
 
 const element = (tag, className = '', text = '') => Object.assign(document.createElement(tag), {className, textContent: text});
 
-// {favorites} from LocalDataImport -> one sentence.
-export function importSummary(result) {
-  if (!result) return '';
-  return result.favorites ? `Imported ${result.favorites} favorite${result.favorites === 1 ? '' : 's'}.` : 'This browser has no guest data to import.';
-}
-
 export default class AccountPanel {
-  // importLocalData({force}) resolves with LocalDataImport#offer's result.
-  constructor({account, settings, importLocalData = async () => null, root = document}) {
+  constructor({account, settings, root = document}) {
     this.account = account;
     this.api = account.api;
     this.settings = settings;
-    this.importLocalData = importLocalData;
     this.$ = (id) => root.getElementById(id);
     this.panel = this.$('accountPanel');
   }
@@ -44,6 +40,7 @@ export default class AccountPanel {
       if (this.account.signedIn) this.signInDialog?.close();
       this.settings.refresh('account');
     });
+    this.account.addEventListener('profile', () => { this.render(); this.settings.refresh('account'); });
     this.render();
   }
 
@@ -51,8 +48,9 @@ export default class AccountPanel {
     const user = this.account.user;
     this.$('accountSignIn').hidden = Boolean(user);
     this.$('accountChip').hidden = !user;
+    this.$('accountName').textContent = displayName(user);
     this.$('accountEmail').textContent = user?.email || '';
-    this.$('accountAvatar').textContent = user ? initials(user.email) : '';
+    this.$('accountAvatar').textContent = user ? initials(user) : '';
     this.$('accountChip').title = user ? `Account: ${user.email}` : 'Account';
   }
 
@@ -67,11 +65,11 @@ export default class AccountPanel {
     const user = this.account.user;
     const heading = element('h3', '', 'Account');
     const intro = element('p', 'host-help', user
-      ? 'Your rack follows you: what is listed below is saved to your account and available on every device.'
+      ? 'Presets, favorites and preferences are saved to your account and available on every device.'
       : 'Sign in to keep presets, favorites and preferences on every device. No password: we email you a link.');
 
     const identity = element('div', 'account-identity');
-    const avatar = element('span', 'account-avatar', user ? initials(user.email) : '');
+    const avatar = element('span', 'account-avatar', user ? initials(user) : '');
     avatar.setAttribute('aria-hidden', 'true');
     if (!user) {
       const icon = document.createElement('tl-icon');
@@ -79,9 +77,9 @@ export default class AccountPanel {
       avatar.append(icon);
     }
     const text = document.createElement('span');
-    // Signed in, the email says it all; a guest is told where their work stays.
-    text.append(element('strong', '', user ? user.email : 'Guest'));
-    if (!user) text.append(element('span', 'account-local', 'Stored in this browser only'));
+    // Signed in, the name and the email; a guest is told where their work stays.
+    text.append(element('strong', '', user ? displayName(user) : 'Guest'),
+      element('span', 'account-local', user ? user.email : 'Stored in this browser only'));
     const error = element('p', 'host-help error');
     error.setAttribute('role', 'alert');
     const action = document.createElement('tl-button');
@@ -104,34 +102,45 @@ export default class AccountPanel {
     }
     identity.append(avatar, text, action);
     container.append(heading, intro, identity, error);
-    if (!user) return;
+    if (user) container.append(this.nameForm(user));
+  }
 
-    const list = element('ul', 'account-synced');
-    list.setAttribute('aria-label', 'Saved to your account');
-    list.append(...SYNCED.map(([title, detail]) => {
-      const item = document.createElement('li');
-      item.append(element('strong', '', title), element('span', '', detail));
-      return item;
-    }));
-
-    const browser = element('div', 'account-browser-data');
-    const browserText = document.createElement('div');
-    browserText.append(element('strong', '', 'This browser’s data'),
-      element('span', '', 'Copy the favorites saved here before you signed in. Local copies are kept.'));
-    const importButton = document.createElement('tl-button');
-    importButton.setAttribute('size', 'sm');
-    importButton.setAttribute('icon', 'copy');
-    importButton.textContent = 'Import…';
-    const status = element('p', 'host-help');
-    status.setAttribute('role', 'status');
-    importButton.onclick = async () => {
-      importButton.disabled = true; status.textContent = ''; status.classList.remove('error');
-      try { status.textContent = importSummary(await this.importLocalData({force: true})); }
-      catch (failure) { status.textContent = `Import failed: ${failure.message}`; status.classList.add('error'); }
-      finally { importButton.disabled = false; }
+  // First and last name, both required, saved in place.
+  nameForm(user) {
+    const form = element('form', 'account-name-form');
+    form.setAttribute('aria-label', 'Your name');
+    const field = (key, label, value, autocomplete) => {
+      const input = Object.assign(document.createElement('input'), {id: `account-${key}-name`, name: key, required: true, maxLength: NAME_MAX, autocomplete, value: value || ''});
+      const wrapper = element('div', 'account-name-field');
+      wrapper.append(Object.assign(document.createElement('label'), {htmlFor: input.id, textContent: label}), input);
+      form.append(wrapper);
+      return input;
     };
-    browser.append(browserText, importButton);
-    container.append(element('h4', 'settings-subheading', 'Saved to your account'), list, browser, status);
+    const first = field('first', 'First name', user.firstName, 'given-name');
+    const last = field('last', 'Last name', user.lastName, 'family-name');
+    // Saving re-renders the section (profile event): the new form says so.
+    const status = element('p', 'host-help', this.nameSaved ? 'Saved.' : '');
+    this.nameSaved = false;
+    status.setAttribute('role', 'status');
+    const save = button('Save', {type: 'submit', primary: true});
+    const footer = element('div', 'account-name-footer');
+    footer.append(status, save);
+    form.append(footer);
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      save.disabled = true; status.classList.remove('error');
+      try {
+        this.nameSaved = true;
+        await this.account.updateProfile({firstName: first.value.trim(), lastName: last.value.trim()});
+        status.textContent = 'Saved.'; // same name: no re-render, this form stays
+      } catch (failure) {
+        status.textContent = failure.message; status.classList.add('error');
+      } finally {
+        this.nameSaved = false;
+        save.disabled = false;
+      }
+    };
+    return form;
   }
 
   // reason: why the rack asks (e.g. saving a preset), shown above the form.

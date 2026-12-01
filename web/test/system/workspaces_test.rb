@@ -28,7 +28,7 @@ class WorkspacesTest < ApplicationSystemTestCase
     find("#settingsButton").click # Audio devices belong to both, in Settings > Audio
     find(".settings-nav-item", text: "Audio").click
     assert_selector ".host-settings[open] #inputDevice", visible: true
-    find(".host-settings[open] button", exact_text: "Done").click
+    find(".host-settings[open] tl-icon-button[aria-label=Close]").click
     assert_no_selector ".host-settings[open]"
 
     visit "/rack/"

@@ -23,19 +23,23 @@ class User < ApplicationRecord
   # owner who hosts them (docs/PROJECT_SHARING.md).
   before_destroy :hand_over_contributed_tracks, prepend: true
 
+  NAME_MAX = 50
+
   normalizes :email, with: ->(email) { email.strip.downcase }
+  normalizes :first_name, :last_name, with: ->(value) { value.squish }
 
   validates :email, presence: true, uniqueness: true, length: { maximum: 254 },
     format: { with: URI::MailTo::EMAIL_REGEXP }
+  validates :first_name, :last_name, presence: true, length: { maximum: NAME_MAX }
 
   def display_name
-    name.presence || email
+    "#{first_name} #{last_name}"
   end
 
   # Payload injected in the rack page and returned by /api/me.
   # admin shows the Admin entry in the rack navigation.
   def account_json
-    { id:, email:, name: display_name, preferences:, admin: admin? }
+    { id:, email:, name: display_name, firstName: first_name, lastName: last_name, preferences:, admin: admin? }
   end
 
   # Whitelisted, type-checked preference values; unknown keys are ignored.

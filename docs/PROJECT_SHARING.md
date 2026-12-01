@@ -20,6 +20,9 @@ Each person a project is shared with has a role (`project_shares.role`).
 | Project name, tempo, metre, separation, export settings, sharing, deletion | — | — | — | yes |
 
 - Shares made before roles existed are viewers.
+- Owners, members and track creators are shown by their account name
+  ("First Last", required on every account), the email next to it in the
+  sharing list.
 - A person who can edit a track sets its shared mix: everyone hears the change.
 
 ## Own mix

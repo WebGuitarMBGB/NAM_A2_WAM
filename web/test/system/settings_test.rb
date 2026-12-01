@@ -25,7 +25,7 @@ class SettingsTest < ApplicationSystemTestCase
       click_on "General"
       click_on "Save WAM state"
       assert_text "serialized bytes"
-      click_on "Done"
+      find("tl-icon-button[aria-label=Close]").click
     end
     assert_no_css "dialog[open]"
     find("#settingsButton").click

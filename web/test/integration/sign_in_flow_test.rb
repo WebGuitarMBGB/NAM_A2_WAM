@@ -50,14 +50,45 @@ class SignInFlowTest < ActionDispatch::IntegrationTest
     assert_nil User.find_by(email: "dave@example.com")
 
     assert_difference -> { User.count } => 1, -> { Session.count } => 1 do
-      post confirm_sign_in_path, params: { token: issued.token }
+      post confirm_sign_in_path, params: { token: issued.token, first_name: "Dave", last_name: "Brubeck" }
     end
     assert_response :success
+    assert_equal "Dave Brubeck", User.find_by(email: "dave@example.com").display_name
     assert_includes response.body, "BroadcastChannel('nam-a2-wam.account')"
     assert cookies[:session_id].present?
 
     post confirm_sign_in_path, params: { token: issued.token }
     assert_response :not_found
+  end
+
+  test "a new address is asked for a name; an existing account is not" do
+    get confirm_sign_in_path(token: SignInToken.issue!(email: "erin@example.com").token)
+    assert_select "h1", "Create your account"
+    assert_select "input[name=first_name][required][autocomplete=given-name]"
+    assert_select "input[name=last_name][required][autocomplete=family-name]"
+
+    get confirm_sign_in_path(token: SignInToken.issue!(email: "alice@example.com").token)
+    assert_select "h1", "Confirm sign-in"
+    assert_select "input[name=first_name]", count: 0
+  end
+
+  test "a missing name keeps the link usable, over HTML and JSON" do
+    issued = SignInToken.issue!(email: "erin@example.com")
+    assert_no_difference -> { User.count } => 0, -> { Session.count } => 0 do
+      post confirm_sign_in_path, params: { token: issued.token, first_name: "Erin" }
+      assert_response :unprocessable_content
+      assert_select "#auth-error", /Last name can.t be blank/
+      assert_select "input[name=first_name][value=Erin]"
+
+      post confirm_sign_in_path, params: { token: issued.token, last_name: "Doe" }, as: :json
+      assert_response :unprocessable_content
+      assert_match(/First name/, response.parsed_body["error"])
+    end
+    assert_nil issued.record.reload.used_at
+
+    post confirm_sign_in_path, params: { token: issued.token, first_name: "Erin", last_name: "Doe" }, as: :json
+    assert_response :success
+    assert_equal "Erin Doe", response.parsed_body.dig("user", "name")
   end
 
   test "the confirmation page's script confirms over JSON" do

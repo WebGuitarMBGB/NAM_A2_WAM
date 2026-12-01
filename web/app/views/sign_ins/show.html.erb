@@ -1,28 +1,54 @@
-<% content_for :title, "Confirm sign-in · Fretwork" %>
+<% new_account = @user.new_record? %>
+<% content_for :title, "#{new_account ? 'Create your account' : 'Confirm sign-in'} · Fretwork" %>
 <section class="auth-card" aria-labelledby="auth-title">
   <p class="auth-kicker">Fretwork</p>
-  <h1 id="auth-title">Confirm sign-in</h1>
-  <p class="auth-help" id="auth-status" role="status">Sign in as <strong><%= @sign_in_token.email %></strong> on this device.</p>
+  <h1 id="auth-title"><%= new_account ? "Create your account" : "Confirm sign-in" %></h1>
+  <p class="auth-help" id="auth-status" role="status">
+    <% if new_account %>
+      Welcome! Your account will use <strong><%= @sign_in_token.email %></strong>.
+    <% else %>
+      Sign in as <strong><%= @sign_in_token.email %></strong> on this device.
+    <% end %>
+  </p>
+  <p class="auth-error" id="auth-error" role="alert"<%= " hidden" if @user.errors.none? %>><%= @user.errors.full_messages.to_sentence %></p>
   <%= form_with url: confirm_sign_in_path, method: :post, class: "auth-form", id: "confirm-sign-in" do |form| %>
     <%= form.hidden_field :token, value: @token %>
-    <%= form.submit "Sign in" %>
+    <% if new_account %>
+      <%= form.label :first_name, "First name" %>
+      <%= form.text_field :first_name, value: @user.first_name, required: true, maxlength: User::NAME_MAX, autocomplete: "given-name", autofocus: true %>
+      <%= form.label :last_name, "Last name" %>
+      <%= form.text_field :last_name, value: @user.last_name, required: true, maxlength: User::NAME_MAX, autocomplete: "family-name" %>
+    <% end %>
+    <%= form.submit new_account ? "Create account" : "Sign in" %>
   <% end %>
 </section>
 <%= render "handoff" %>
 <script>
-  // Confirm without navigating, so the tab can close itself afterwards. Any
-  // failure falls back to the plain form post (which shows the error page).
+  // Confirm without navigating, so the tab can close itself afterwards. A
+  // rejected name is shown in place; any other failure falls back to the
+  // plain form post (which shows the error page).
   const form = document.getElementById('confirm-sign-in');
+  const error = document.getElementById('auth-error');
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    form.querySelector('[type=submit]').disabled = true;
+    const submit = form.querySelector('[type=submit]');
+    submit.disabled = true;
+    let response;
     try {
-      const response = await fetch(form.action, {method: 'POST', body: new FormData(form),
+      response = await fetch(form.action, {method: 'POST', body: new FormData(form),
         headers: {Accept: 'application/json'}, credentials: 'same-origin'});
-      if (!response.ok) throw new Error(response.status);
-      document.getElementById('auth-status').textContent = 'Signed in. Opening the rack…';
-      form.hidden = true;
-      handOffToRack();
-    } catch { form.submit(); }
-  }, {once: true});
+    } catch { return form.submit(); }
+    if (response.status === 422) {
+      const body = await response.json().catch(() => ({}));
+      error.textContent = body.error || 'Enter your first and last name.';
+      error.hidden = false;
+      submit.disabled = false;
+      return;
+    }
+    if (!response.ok) return form.submit();
+    document.getElementById('auth-status').textContent = 'Signed in. Opening the rack…';
+    error.hidden = true;
+    form.hidden = true;
+    handOffToRack();
+  });
 </script>

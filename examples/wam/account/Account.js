@@ -1,6 +1,7 @@
 // Current account state for the rack tab. Emits "change" when the user signs
 // in or out here, or in another tab (BroadcastChannel from the sign-in page
-// or from another rack tab), without reloading the page.
+// or from another rack tab), without reloading the page, and "profile" when
+// the same user's name changes.
 export const ACCOUNT_CHANNEL = 'nam-a2-wam.account';
 
 export default class Account extends EventTarget {
@@ -10,7 +11,7 @@ export default class Account extends EventTarget {
     this.user = api.initialUser();
     this.channel = typeof BroadcastChannelImpl === 'function' ? new BroadcastChannelImpl(ACCOUNT_CHANNEL) : null;
     if (this.channel) this.channel.onmessage = (event) => {
-      if (event.data?.type === 'signed-in' || event.data?.type === 'signed-out') this.refresh().catch(() => {});
+      if (['signed-in', 'signed-out', 'profile'].includes(event.data?.type)) this.refresh().catch(() => {});
       // Lets the sign-in tab know a rack is open, so it closes instead of opening another one.
       if (event.data?.type === 'signed-in') this.channel.postMessage({type: 'rack-open'});
     };
@@ -23,6 +24,17 @@ export default class Account extends EventTarget {
     this.user = user || null;
     if (announce) this.channel?.postMessage({type: this.user ? 'signed-in' : 'signed-out'});
     if (previous?.id !== this.user?.id) this.dispatchEvent(new CustomEvent('change', {detail: {previous, user: this.user}}));
+    else if (previous && (previous.firstName !== this.user.firstName || previous.lastName !== this.user.lastName)) {
+      this.dispatchEvent(new CustomEvent('profile', {detail: {user: this.user}}));
+    }
+  }
+
+  // Renames the signed-in user here and in the other rack tabs.
+  async updateProfile(names) {
+    const {user} = await this.api.updateProfile(names);
+    this.setUser(user);
+    this.channel?.postMessage({type: 'profile'});
+    return user;
   }
 
   // Also refreshes the CSRF token (a sign-in elsewhere rotates the session).

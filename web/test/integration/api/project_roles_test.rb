@@ -5,7 +5,7 @@ class Api::ProjectRolesTest < ActionDispatch::IntegrationTest
   setup do
     @project = projects(:alice_song)
     @owner_track = tracks(:alice_rhythm)
-    @carol, @dave, @erin = %w[carol dave erin].map { |name| User.create!(email: "#{name}@example.com") }
+    @carol, @dave, @erin = %w[carol dave erin].map { |name| User.create!(email: "#{name}@example.com", first_name: name.capitalize, last_name: "Test") }
     @project.shares.create!(user: users(:bob), role: "contributor")
     @project.shares.create!(user: @carol, role: "contributor")
     @project.shares.create!(user: @dave, role: "editor")

@@ -19,7 +19,7 @@ browser until imported after sign-in; presets are no longer stored there
 | `/rack/**`, `/src/**`, `/third_party/**`, `/build-wasm/**` (development, test) | `DevSources` middleware (`lib/dev_sources.rb`) | The sources themselves: `examples/wam/`, `src/`, `third_party/`, `build-wasm/`. The rack's `../../src/…` imports resolve from the URL root, so nothing is rewritten. Also answers `/api/test-audio-files`. |
 | `/rack/**` (production image) | `public/rack/`, static | Generated copy of `dist/NAM_A2_WAM/` without `index.html` (`bin/rack-sync`). No Propshaft, no importmap: relative imports and `new URL('./x.wasm', import.meta.url)` keep working. |
 | `/sign_in…`, `/session` | `SignInsController`, `SessionsController` | Magic link, sign-out. |
-| `/api/me`, `/api/presets`, `/api/favorites`, `/api/preferences`, `/api/import` | JSON controllers | Session cookie + `X-CSRF-Token`. Every query is scoped to the current user. |
+| `/api/me`, `/api/profile`, `/api/presets`, `/api/favorites`, `/api/preferences`, `/api/import` | JSON controllers | Session cookie + `X-CSRF-Token`. Every query is scoped to the current user. |
 
 The rack's account code lives in [`../examples/wam/account/`](../examples/wam/account/)
 (`api.js`, account block, presets, drafts, favorites sync, guest import). It only
@@ -162,6 +162,14 @@ https://<APP_HOST>/rack/index.html
 
 - One email form for sign-in and sign-up; the account is created on the first
   successful sign-in. The response is identical whether the address exists.
+- Every account has a first and last name (`users.first_name`, `last_name`,
+  required, 50 characters at most). For an address without an account, the
+  confirmation page asks for both before creating it; a missing name leaves
+  the link usable. The name is shown as "First Last" wherever the app names a
+  person (project owner, members, track and separation creators, sharing
+  email). Its owner edits it in the Account section of the rack settings
+  (`PATCH /api/profile`, other rack tabs follow over the BroadcastChannel), an
+  admin on the user's page in `/admin`.
 - `sign_in_tokens` stores an HMAC of a random token (key derived from
   `secret_key_base`), valid 15 minutes, single use; each new request revokes
   the previous ones for the address.

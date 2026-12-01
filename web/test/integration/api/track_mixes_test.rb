@@ -77,7 +77,7 @@ class Api::TrackMixesTest < ActionDispatch::IntegrationTest
 
   test "hidden tracks and strangers have no own mix; leaving drops it" do
     @project.update!(contributions_visibility: "owner")
-    carol = User.create!(email: "carol@example.com")
+    carol = User.create!(email: "carol@example.com", first_name: "Carol", last_name: "Test")
     @project.shares.create!(user: carol, role: "contributor")
     carol_track = @project.tracks.create!(name: "Carol solo", creator: carol, position: 2)
     sign_in_as users(:bob)

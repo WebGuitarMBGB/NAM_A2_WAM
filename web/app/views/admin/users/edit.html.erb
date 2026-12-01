@@ -4,7 +4,7 @@
   <p class="auth-kicker">User</p>
   <h1><%= @user.email %></h1>
   <p class="auth-help">
-    <% if @user.name.present? %><%= @user.name %> · <% end %>
+    <%= @user.display_name %> ·
     Signed up <%= l @user.created_at.to_date, format: :long %>
     · Last seen <%= @last_seen_at ? "#{time_ago_in_words(@last_seen_at)} ago" : "never (no active session)" %>
   </p>
@@ -16,9 +16,23 @@
   <% end %>
 </dl>
 
+<% name_errors = %i[first_name last_name].flat_map { @user.errors.full_messages_for(it) } %>
+<% other_errors = @user.errors.full_messages - name_errors %>
+<section class="auth-card admin-card" aria-labelledby="name-title">
+  <h2 id="name-title">Name</h2>
+  <% if name_errors.any? %><p class="auth-error" role="alert"><%= name_errors.to_sentence %></p><% end %>
+  <%= form_with model: @user, url: admin_user_path(@user), method: :patch, class: "auth-form admin-form admin-name-form" do |form| %>
+    <%= form.label :first_name, "First name" %>
+    <%= form.text_field :first_name, required: true, maxlength: User::NAME_MAX, autocomplete: "off" %>
+    <%= form.label :last_name, "Last name" %>
+    <%= form.text_field :last_name, required: true, maxlength: User::NAME_MAX, autocomplete: "off" %>
+    <%= form.submit "Save name", class: "auth-button" %>
+  <% end %>
+</section>
+
 <section class="auth-card admin-card" aria-labelledby="access-title">
   <h2 id="access-title">Access</h2>
-  <% if @user.errors.any? %><p class="auth-error" role="alert"><%= @user.errors.full_messages.to_sentence %></p><% end %>
+  <% if other_errors.any? %><p class="auth-error" role="alert"><%= other_errors.to_sentence %></p><% end %>
   <%= form_with model: @user, url: admin_user_path(@user), method: :patch, class: "admin-form" do |form| %>
     <label class="admin-toggle">
       <%= form.check_box :admin, disabled: @user == current_user %>

@@ -1,6 +1,7 @@
 require "application_system_test_case"
 
 class AccountPresetsTest < ApplicationSystemTestCase
+  include RackSignIn
   include RackAssets
   include ActionMailer::TestHelper
   include ActiveJob::TestHelper
@@ -31,7 +32,7 @@ class AccountPresetsTest < ApplicationSystemTestCase
     end
     link = ActionMailer::Base.deliveries.last.text_part.body.to_s[%r{http\S+/sign_in/confirm\?token=[\w-]+}]
     link_window = open_like_a_mail_client(URI(link).request_uri)
-    within_window(link_window) { click_on "Sign in" }
+    within_window(link_window) { confirm_sign_in }
     within("#accountPanel") { assert_text "player@example.com", wait: 10 }
     wait_until("the sign-in tab closes itself") { link_window.closed? }
     assert_no_css "dialog[open]", text: "Sign in or create an account"
@@ -98,8 +99,8 @@ class AccountPresetsTest < ApplicationSystemTestCase
     token = SignInToken.issue!(email: "linker@example.com").token
     link_window = open_like_a_mail_client(confirm_sign_in_path(token:))
     within_window(link_window) do
-      assert_text "Confirm sign-in"
-      click_on "Sign in"
+      assert_text "Create your account"
+      confirm_sign_in
     end
 
     within("#accountPanel") { assert_text "linker@example.com", wait: 10 }
@@ -115,7 +116,7 @@ class AccountPresetsTest < ApplicationSystemTestCase
     link_window = open_new_window # starts at about:blank: window.close() is refused, as in letter_opener
     within_window(link_window) do
       visit confirm_sign_in_path(token:)
-      click_on "Sign in"
+      confirm_sign_in
       assert_current_path "/rack/", wait: 10
       wait_for_rack(wait: 40)
       within("#accountPanel") { assert_text "inplace@example.com", wait: 10 }
@@ -130,7 +131,7 @@ class AccountPresetsTest < ApplicationSystemTestCase
     guest = chain_snapshot
 
     token = SignInToken.issue!(email: "leaver@example.com").token
-    within_window(open_like_a_mail_client(confirm_sign_in_path(token:))) { click_on "Sign in" }
+    within_window(open_like_a_mail_client(confirm_sign_in_path(token:))) { confirm_sign_in }
     within("#accountPanel") { assert_text "leaver@example.com", wait: 10 }
     click_on "Not now" if page.has_css?("dialog[open]", text: "Import", wait: 2)
     page.evaluate_async_script(<<~JS)
@@ -142,10 +143,10 @@ class AccountPresetsTest < ApplicationSystemTestCase
     click_on "Account: leaver@example.com"
     within("dialog[open]", text: "Settings") do
       assert_text "leaver@example.com"
-      assert_text "NAM models and impulse responses"
+      assert_no_text "This browser’s data"
       click_on "Sign out"
       assert_text "Stored in this browser only", wait: 10 # the Account section re-renders as a guest
-      click_on "Done"
+      find("tl-icon-button[aria-label=Close]").click
     end
     within("#accountPanel") { assert_button "Sign in" }
     wait_until("the rack is back to its default settings", timeout: 20) { chain_snapshot == guest }
@@ -155,9 +156,34 @@ class AccountPresetsTest < ApplicationSystemTestCase
     skip_unless_rack_built
     token = SignInToken.issue!(email: "solo@example.com").token
     visit confirm_sign_in_path(token:)
-    click_on "Sign in"
+    confirm_sign_in
     assert_current_path "/rack/", wait: 10
     within("#accountPanel") { assert_text "solo@example.com", wait: 10 }
+  end
+
+  test "a new account gives its name on the link page and edits it from the Account section" do
+    visit confirm_sign_in_path(token: SignInToken.issue!(email: "named@example.com").token)
+    confirm_sign_in first_name: "Gui", last_name: "Besse"
+    assert_current_path "/rack/", wait: 10
+    within("#accountPanel") { assert_text "Gui Besse", wait: 10 }
+    assert_selector "#accountAvatar", text: "GB"
+    click_on "Not now" if page.has_css?("dialog[open]", text: "Import", wait: 2)
+
+    click_on "Account: named@example.com"
+    within("dialog[open]", text: "Settings") do
+      within("form[aria-label='Your name']") do
+        assert_field "First name", with: "Gui"
+        fill_in "First name", with: ""
+        click_on "Save"
+        assert_field "First name", focused: true # the browser refuses an empty required field
+        fill_in "First name", with: "Guillaume"
+        click_on "Save"
+      end
+      assert_text "Saved."
+      assert_selector ".account-identity strong", text: "Guillaume Besse"
+    end
+    within("#accountPanel") { assert_text "Guillaume Besse" }
+    assert_equal "Guillaume Besse", User.find_by!(email: "named@example.com").display_name
   end
 
   test "the rack reopens the account's last preset after a reload, until it is deleted" do
@@ -196,7 +222,7 @@ class AccountPresetsTest < ApplicationSystemTestCase
     guest = chain_snapshot
     set_input_gain(-7)
     state = JSON.parse(page.evaluate_async_script("const done = arguments[0]; phase3Debug.rack.getState().then((s) => done(JSON.stringify(s)));"))
-    user = User.create!(email: "comeback@example.com")
+    user = User.create!(email: "comeback@example.com", first_name: "Comeback", last_name: "Test")
     preset = user.presets.create!(name: "Account tone", state:)
     user.update!(preferences: { "lastPresetId" => preset.id })
     visit "/rack/"
@@ -211,7 +237,7 @@ class AccountPresetsTest < ApplicationSystemTestCase
     within("dialog[open]", text: "Settings") do
       click_on "Sign out"
       assert_text "Stored in this browser only", wait: 10
-      click_on "Done"
+      find("tl-icon-button[aria-label=Close]").click
     end
     assert_selector "#presetTitle", exact_text: "Untitled rack"
     wait_until("the rack is back to its default settings", timeout: 20) { chain_snapshot == guest }
@@ -240,7 +266,7 @@ class AccountPresetsTest < ApplicationSystemTestCase
     click_on "New preset"
     within("dialog[open]") { assert_text "Sign in to save this sound as a preset." }
     token = SignInToken.issue!(email: "saver@example.com").token
-    within_window(open_like_a_mail_client(confirm_sign_in_path(token:))) { click_on "Sign in" }
+    within_window(open_like_a_mail_client(confirm_sign_in_path(token:))) { confirm_sign_in }
     within("#accountPanel") { assert_text "saver@example.com", wait: 10 }
     within("dialog.new-preset-dialog[open]", wait: 10) do
       fill_in "Preset name", with: "Signed-in save"
@@ -290,7 +316,7 @@ class AccountPresetsTest < ApplicationSystemTestCase
     assert_equal(-9, chain_snapshot.dig("params", "inputGain"))
     assert_selector "#presetTitle", exact_text: "Untitled rack"
 
-    user = User.create!(email: "drafter@example.com")
+    user = User.create!(email: "drafter@example.com", first_name: "Drafter", last_name: "Test")
     sign_in_as_by_link user.email
     assert_equal(-9, chain_snapshot.dig("params", "inputGain"), "signing in keeps the rack on screen")
     wait_until("the guest draft becomes the account's") { draft("user:#{user.id}") && !draft("guest") }
@@ -325,7 +351,7 @@ class AccountPresetsTest < ApplicationSystemTestCase
 
     def sign_in_as_by_link(email)
       token = SignInToken.issue!(email:).token
-      within_window(open_like_a_mail_client(confirm_sign_in_path(token:))) { click_on "Sign in" }
+      within_window(open_like_a_mail_client(confirm_sign_in_path(token:))) { confirm_sign_in }
       within("#accountPanel") { assert_text email, wait: 10 }
       click_on "Not now" if page.has_css?("dialog[open]", text: "Import", wait: 2)
     end

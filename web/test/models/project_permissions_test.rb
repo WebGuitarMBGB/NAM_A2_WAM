@@ -5,7 +5,7 @@ class ProjectPermissionsTest < ActiveSupport::TestCase
   setup do
     @project = projects(:alice_song)
     @owner_track = tracks(:alice_rhythm)
-    @carol, @dave, @erin = %w[carol dave erin].map { |name| User.create!(email: "#{name}@example.com") }
+    @carol, @dave, @erin = %w[carol dave erin].map { |name| User.create!(email: "#{name}@example.com", first_name: name.capitalize, last_name: "Test") }
     @project.shares.create!(user: users(:bob), role: "contributor")
     @project.shares.create!(user: @carol, role: "contributor")
     @project.shares.create!(user: @dave, role: "editor")
@@ -32,7 +32,7 @@ class ProjectPermissionsTest < ActiveSupport::TestCase
   end
 
   test "someone the project is not shared with has no role" do
-    stranger = User.create!(email: "stranger@example.com")
+    stranger = User.create!(email: "stranger@example.com", first_name: "Stranger", last_name: "Test")
     assert_nil permissions(stranger).role
     assert_not permissions(stranger).view?
     assert_not permissions(nil).view?

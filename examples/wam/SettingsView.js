@@ -1,4 +1,4 @@
-import {createModal, modalActions, modalButton} from './ui/modal.js';
+import {createModal} from './ui/modal.js';
 
 // Application settings (navigation gear), as in the TONELAB mockup: a modal
 // with a section nav on the left. Owners register their section (General,
@@ -56,9 +56,7 @@ export class SettingsView {
     this.content = Object.assign(document.createElement('section'), {className: 'settings-content'});
     this.content.setAttribute('aria-live', 'polite');
     layout.append(this.nav, this.content);
-    const done = modalButton('Done', {variant: 'primary'});
-    done.onclick = () => dialog.close();
-    body.append(layout, modalActions(done));
+    body.append(layout); // closed by the header's close button or Esc
     dialog.showModal();
   }
 

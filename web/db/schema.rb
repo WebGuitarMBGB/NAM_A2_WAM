@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_140000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -232,12 +232,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_120000) do
 
   create_table "users", force: :cascade do |t|
     t.string "email", null: false
-    t.string "name"
     t.json "preferences", default: {}, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "youtube_import", default: false, null: false
     t.boolean "admin", default: false, null: false
+    t.string "first_name", default: "", null: false
+    t.string "last_name", default: "", null: false
     t.index ["email"], name: "index_users_on_email", unique: true
   end
 

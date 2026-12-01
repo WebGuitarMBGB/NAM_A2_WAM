@@ -1,5 +1,6 @@
 # Sign in and sign up are one flow: ask for an email, send a magic link,
-# create the account on the first successful sign-in.
+# create the account on the first successful sign-in, with the first and last
+# name asked on the confirmation page.
 #
 # The link (GET) only shows a confirmation button; the POST consumes the
 # token, so mail scanners that prefetch links cannot burn it.
@@ -37,7 +38,11 @@ class SignInsController < ApplicationController
   def show
     @token = params[:token].to_s
     @sign_in_token = SignInToken.find_active_by_token(@token)
-    return if @sign_in_token
+    if @sign_in_token
+      # No account yet for this address: the page asks for a name.
+      @user = User.find_by(email: @sign_in_token.email) || User.new(email: @sign_in_token.email)
+      return
+    end
 
     # A used link reopened (reload, back button) once signed in: go on to the rack.
     authenticated? ? redirect_to(rack_path) : render(:invalid, status: :not_found)
@@ -45,12 +50,22 @@ class SignInsController < ApplicationController
 
   # POST /sign_in/confirm — JSON from the confirmation page's script (so the
   # tab keeps a one-entry history and may close itself), HTML without JS.
+  # A first sign-in also sends first_name and last_name to create the account.
   def confirm
-    user = SignInToken.find_active_by_token(params[:token])&.consume
+    @token = params[:token].to_s
+    @sign_in_token = SignInToken.find_active_by_token(@token)
+    user = @sign_in_token&.consume(first_name: params[:first_name].to_s, last_name: params[:last_name].to_s)
     unless user
       return respond_to do |format|
         format.html { render :invalid, status: :not_found }
         format.json { render json: { error: "This link is invalid or has expired." }, status: :not_found }
+      end
+    end
+    if user.new_record?
+      @user = user
+      return respond_to do |format|
+        format.html { render :show, status: :unprocessable_content }
+        format.json { render json: { error: user.errors.full_messages.to_sentence }, status: :unprocessable_content }
       end
     end
 

@@ -70,9 +70,9 @@ export function setupAccount({NamPlugin, CabinetPlugin, ModelFavorites, ImpulseR
     deleteLocalPresets();
     const importer = new LocalDataImport({account, localFavorites, encodeAsset});
     const reloadGuis = () => Promise.all(guis().map((gui) => gui.reloadAccountData?.()));
-    // force: asked from Settings > Account rather than offered after sign-in.
-    const offerImport = async ({force = false} = {}) => {
-      const imported = await importer.offer({force});
+    // Offered once per account, after sign-in.
+    const offerImport = async () => {
+      const imported = await importer.offer();
       if (!imported?.favorites) return imported;
       await reloadGuis();
       report(`Imported ${imported.favorites} favorite(s) into your account.`);
@@ -83,7 +83,7 @@ export function setupAccount({NamPlugin, CabinetPlugin, ModelFavorites, ImpulseR
     account.addEventListener('change', () => {
       accountSync = reloadGuis().then(() => offerImport()).catch((error) => report(`Account sync failed: ${error.message}`, true));
     });
-    accountPanel = new AccountPanel({account, settings, importLocalData: offerImport});
+    accountPanel = new AccountPanel({account, settings});
     accountPanel.attach();
     await presets.attach();
     // Signed in by a page load (magic link, then "Open the rack").

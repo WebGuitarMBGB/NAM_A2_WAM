@@ -52,9 +52,9 @@ class ProjectsTest < ApplicationSystemTestCase
   test "a project shared with me is read-only" do
     open_rack_signed_in "alice@example.com"
     switch_to_projects
-    assert_selector "#studioHome tr", text: /Bob jam\s+bob@example.com/
+    assert_selector "#studioHome tr", text: /Bob jam\s+Bob Durand/
     open_project "Bob jam"
-    assert_selector "#projectKicker", text: /Shared by bob@example.com · 1 track/i, visible: :all
+    assert_selector "#projectKicker", text: /Shared by Bob Durand · 1 track/i, visible: :all
     assert_selector "#projectSaveState", text: /\ARead-only\z/i
     assert_no_selector "#projectEdit", visible: true
     assert_no_selector "#projectSave", visible: true
@@ -79,7 +79,7 @@ class ProjectsTest < ApplicationSystemTestCase
     open_project "Bob jam"
     project_menu "Leave project"
     within("dialog[open]") do
-      assert_text "“Bob jam” will no longer be listed for you. bob@example.com can share it with you again."
+      assert_text "“Bob jam” will no longer be listed for you. Bob Durand can share it with you again."
       click_on "Leave"
     end
     assert_text "You left “Bob jam”"

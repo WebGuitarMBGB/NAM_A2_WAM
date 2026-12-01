@@ -6,7 +6,8 @@ import {LocalPresetStore, DATABASE_NAME, deleteLocalPresets} from '../../example
 import LocalDataImport from '../../examples/wam/account/LocalDataImport.js';
 import PresetsPanel from '../../examples/wam/account/PresetsPanel.js';
 import RackDraftStore from '../../examples/wam/account/RackDraft.js';
-import {importSummary, initials} from '../../examples/wam/account/AccountPanel.js';
+import {displayName, initials} from '../../examples/wam/account/AccountPanel.js';
+import Account from '../../examples/wam/account/Account.js';
 import {FACTORY_PRESETS, FactoryPresetStore, isFactoryPreset} from '../../examples/wam/account/FactoryPresets.js';
 
 const fakeDocument = ({csrf = 'token-1', user = null} = {}) => {
@@ -137,29 +138,57 @@ test('local data import is offered once per account and sent in batches', async 
 
   assert.equal(await importer.offer(), null, 'offered only once per account');
   assert.equal(prompts.length, 1);
-
-  // Settings > Account asks again on demand.
-  assert.deepEqual(await importer.offer({force: true}), {favorites: 13});
-  assert.equal(prompts.length, 2);
 });
 
-test('a forced import of an empty browser reports zero counts without asking', async () => {
+test('an empty browser is not asked to import anything', async () => {
   const prompts = [];
   const importer = new LocalDataImport({account: {user: {id: 3, email: 'c@example.com'}, api: {importLocalData: async () => assert.fail('nothing to send')}},
     localFavorites: {},
     encodeAsset: (asset) => asset, confirm: async (options) => { prompts.push(options); return true; }, storage: null});
-  assert.deepEqual(await importer.offer({force: true}), {favorites: 0});
   assert.equal(await importer.offer(), null);
   assert.deepEqual(prompts, []);
 });
 
-test('the account section summarises an import in one sentence', () => {
-  assert.equal(importSummary(null), '');
-  assert.equal(importSummary({favorites: 0}), 'This browser has no guest data to import.');
-  assert.equal(importSummary({favorites: 2}), 'Imported 2 favorites.');
-  assert.equal(importSummary({favorites: 1}), 'Imported 1 favorite.');
-  assert.equal(initials('gui.besse@example.com'), 'GB');
-  assert.equal(initials('solo@example.com'), 'SO');
+test('the account shows the name, with initials from it or else from the email', () => {
+  assert.equal(initials({firstName: 'Gui', lastName: 'Besse', email: 'x@example.com'}), 'GB');
+  assert.equal(initials({firstName: ' élise ', lastName: 'de la Tour', email: 'x@example.com'}), 'ÉD');
+  assert.equal(initials({email: 'gui.besse@example.com'}), 'GB');
+  assert.equal(initials({email: 'solo@example.com'}), 'SO');
+  assert.equal(displayName({name: 'Gui Besse', firstName: 'Gui', lastName: 'Besse', email: 'x@example.com'}), 'Gui Besse');
+  assert.equal(displayName({firstName: 'Gui', lastName: 'Besse', email: 'x@example.com'}), 'Gui Besse');
+  assert.equal(displayName({email: 'x@example.com'}), 'x@example.com');
+  assert.equal(displayName(null), '');
+});
+
+test('renaming updates the account, tells the other tabs and emits profile, not change', async () => {
+  const posted = [];
+  class FakeChannel { constructor() { this.postMessage = (message) => posted.push(message); } }
+  const user = {id: 4, email: 'g@example.com', name: 'Gui Besse', firstName: 'Gui', lastName: 'Besse'};
+  const renamed = {...user, name: 'Guillaume Besse', firstName: 'Guillaume'};
+  const sent = [];
+  const api = {initialUser: () => user, updateProfile: async (names) => { sent.push(names); return {user: renamed}; }};
+  const account = new Account({api, BroadcastChannelImpl: FakeChannel});
+  const events = [];
+  account.addEventListener('change', () => events.push('change'));
+  account.addEventListener('profile', (event) => events.push(`profile:${event.detail.user.name}`));
+
+  assert.deepEqual(await account.updateProfile({firstName: 'Guillaume', lastName: 'Besse'}), renamed);
+  assert.deepEqual(sent, [{firstName: 'Guillaume', lastName: 'Besse'}]);
+  assert.equal(account.user.name, 'Guillaume Besse');
+  assert.deepEqual(events, ['profile:Guillaume Besse']);
+  assert.deepEqual(posted, [{type: 'profile'}]);
+
+  account.setUser({...renamed});
+  assert.deepEqual(events, ['profile:Guillaume Besse'], 'same name: no event');
+});
+
+test('the profile request is a PATCH of the two names', async () => {
+  const {calls, fetchImpl} = recordingFetch([{body: {user: {id: 1}, csrfToken: 'token-2'}}]);
+  const api = new AccountApi({document: fakeDocument(), fetchImpl});
+  await api.updateProfile({firstName: 'Gui', lastName: 'Besse'});
+  assert.equal(calls[0].method, 'PATCH');
+  assert.equal(calls[0].path, '/api/profile');
+  assert.deepEqual(JSON.parse(calls[0].body), {firstName: 'Gui', lastName: 'Besse'});
 });
 
 test('declining the import is remembered and sends nothing', async () => {

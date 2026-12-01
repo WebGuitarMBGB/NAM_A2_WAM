@@ -19,7 +19,7 @@
         <tr>
           <td>
             <%= link_to user.email, edit_admin_user_path(user), class: "admin-user-link" %>
-            <% if user.name.present? %><span class="admin-sub"><%= user.name %></span><% end %>
+            <span class="admin-sub"><%= user.display_name %></span>
           </td>
           <td><time datetime="<%= user.created_at.iso8601 %>"><%= l user.created_at.to_date, format: :long %></time></td>
           <td><span class="admin-badges">

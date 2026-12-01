@@ -48,6 +48,7 @@ export default class AccountApi {
   me() { return this.request('GET', '/api/me'); }
   requestSignIn(email) { return this.request('POST', '/sign_in', {email}); }
   signOut() { return this.request('DELETE', '/session'); }
+  updateProfile({firstName, lastName}) { return this.request('PATCH', '/api/profile', {firstName, lastName}); }
 
   listPresets() { return this.request('GET', '/api/presets'); }
   getPreset(id) { return this.request('GET', `/api/presets/${encodeURIComponent(id)}`); }

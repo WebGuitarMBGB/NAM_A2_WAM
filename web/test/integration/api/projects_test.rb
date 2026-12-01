@@ -61,7 +61,7 @@ class Api::ProjectsTest < ActionDispatch::IntegrationTest
     projects = response.parsed_body.index_by { |project| project["name"] }
     assert_equal [ "Alice song", "Bob jam" ].sort, projects.keys.sort
     assert_equal [ true, 2 ], projects["Alice song"].values_at("owned", "trackCount")
-    assert_equal [ false, "bob@example.com", 1 ], [ projects["Bob jam"]["owned"], projects["Bob jam"]["owner"]["name"], projects["Bob jam"]["trackCount"] ]
+    assert_equal [ false, "Bob Durand", 1 ], [ projects["Bob jam"]["owned"], projects["Bob jam"]["owner"]["name"], projects["Bob jam"]["trackCount"] ]
     assert response.parsed_body.none? { |project| project.key?("tracks") }, "index must not ship tracks"
   end
 

@@ -1,4 +1,5 @@
-# Users, newest first, with their access flags and a few usage counts.
+# Users, newest first, with their access flags and a few usage counts. An
+# admin can also correct a user's name.
 class Admin::UsersController < Admin::BaseController
   before_action :set_user, only: %i[edit update]
 
@@ -14,7 +15,7 @@ class Admin::UsersController < Admin::BaseController
   end
 
   def update
-    attributes = params.require(:user).permit(:admin, :youtube_import)
+    attributes = params.require(:user).permit(:first_name, :last_name, :admin, :youtube_import)
     # An admin cannot remove their own access and lock themselves out.
     attributes.delete(:admin) if @user == current_user
     if @user.update(attributes)

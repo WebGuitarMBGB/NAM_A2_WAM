@@ -24,7 +24,7 @@ class PlayImportTest < ApplicationSystemTestCase
 
   private
     def open_play(youtube:)
-      user = User.create!(email: "player@example.com", youtube_import: youtube)
+      user = User.create!(email: "player@example.com", first_name: "Player", last_name: "Test", youtube_import: youtube)
       visit confirm_sign_in_path(token: SignInToken.issue!(email: user.email).token)
       click_on "Sign in"
       wait_for_rack

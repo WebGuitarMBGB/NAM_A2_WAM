@@ -15,11 +15,22 @@ class SignInTokenTest < ActiveSupport::TestCase
   test "token signs in once and creates the account on first use" do
     issued = SignInToken.issue!(email: "first@example.com")
     assert_difference -> { User.count }, 1 do
-      user = SignInToken.find_active_by_token(issued.token).consume
+      user = SignInToken.find_active_by_token(issued.token).consume(first_name: " Ada ", last_name: "Lovelace")
       assert_equal "first@example.com", user.email
+      assert_equal [ "Ada", "Lovelace" ], [ user.first_name, user.last_name ]
     end
     assert_nil SignInToken.find_active_by_token(issued.token)
-    assert_nil issued.record.consume
+    assert_nil issued.record.consume(first_name: "Ada", last_name: "Lovelace")
+  end
+
+  test "a first sign-in without a name keeps the token and creates nothing" do
+    issued = SignInToken.issue!(email: "first@example.com")
+    assert_no_difference -> { User.count } do
+      user = issued.record.consume(first_name: "Ada", last_name: " ")
+      assert user.new_record?
+      assert user.errors.of_kind?(:last_name, :blank)
+    end
+    assert_equal issued.record, SignInToken.find_active_by_token(issued.token)
   end
 
   test "existing users are reused" do

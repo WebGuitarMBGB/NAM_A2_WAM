@@ -50,6 +50,24 @@ class Admin::UsersTest < ActionDispatch::IntegrationTest
     assert_not @bob.youtube_import?
   end
 
+  test "an admin corrects a user's name without touching their access" do
+    @bob.update!(youtube_import: true)
+    sign_in_as @admin
+    get edit_admin_user_path(@bob)
+    assert_select "input[name='user[first_name]'][value=Bob][required]"
+
+    patch admin_user_path(@bob), params: { user: { first_name: " Robert ", last_name: "Durand" } }
+    assert_redirected_to edit_admin_user_path(@bob)
+    assert_equal "Robert Durand", @bob.reload.display_name
+    assert @bob.youtube_import?
+
+    patch admin_user_path(@bob), params: { user: { first_name: "", last_name: "Durand" } }
+    assert_response :unprocessable_entity
+    assert_select "section[aria-labelledby=name-title] .auth-error", /First name can.t be blank/
+    assert_select "section[aria-labelledby=access-title] .auth-error", count: 0
+    assert_equal "Robert", @bob.reload.first_name
+  end
+
   test "an admin cannot remove their own admin access" do
     sign_in_as @admin
     patch admin_user_path(@admin), params: { user: { admin: "0", youtube_import: "1" } }
