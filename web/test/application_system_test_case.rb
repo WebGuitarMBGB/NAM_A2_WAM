@@ -4,7 +4,27 @@ require "test_helper"
 # click_on / assert_button find them by role.
 Capybara.enable_aria_role = true
 
+# Capybara 3.40 (the latest release) resets Chrome with
+# Storage.clearDataForOrigin(origin: "*"), which Chrome 158 rejects as an
+# invalid URL, failing every test in teardown. Clear the cookies of every
+# origin instead; the setup below clears the app's storage itself.
+module ChromeResetWithoutWildcardOrigin
+  private
+    def execute_cdp(cmd, params = {})
+      return super unless cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+
+      super("Network.clearBrowserCookies")
+    end
+end
+Capybara::Selenium::Driver::ChromeDriver.prepend(ChromeResetWithoutWildcardOrigin)
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
+  # One Chrome at a time: past the 50-test threshold Rails starts a worker per
+  # core, and a dozen audio engines at once time out loading presets. The
+  # executor is global, so a run that includes system tests is serial;
+  # PARALLEL_WORKERS still overrides it.
+  parallelize(workers: 1)
+
   driven_by :selenium, using: :headless_chrome, screen_size: [ 1400, 1000 ] do |options|
     # No microphone prompt or real devices during tests.
     options.add_argument("--use-fake-ui-for-media-stream")
@@ -24,10 +44,11 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # Every test starts as a fresh guest: Capybara only clears the storage of
   # the window a test ends on, and the rack reopens the guest's last preset
   # (localStorage) and its unsaved rack (IndexedDB draft). /up is same-origin
-  # and loads no rack.
+  # and loads no rack. The script may wait 3 s for a pending deletion, longer
+  # than Capybara's default async script timeout.
   setup do
     visit "/up"
-    page.evaluate_async_script(<<~JS)
+    using_wait_time(5) { page.evaluate_async_script(<<~JS) }
       const done = arguments[0];
       localStorage.clear();
       // A deletion can stay pending while the previous rack page closes its
