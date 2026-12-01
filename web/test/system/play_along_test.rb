@@ -79,10 +79,11 @@ class PlayAlongTest < ApplicationSystemTestCase
   test "space plays and pauses from the waveform" do
     shadow = find("backing-track-player").shadow_root
     open_track shadow, "Born To Be Wild - Steppenwolf"
-    shadow.find("#wave").click
-    shadow.find("#wave").send_keys(:space)
+    wave = shadow.find("#waveSeek") # the waveform's focusable slider
+    wave.click
+    wave.send_keys(:space)
     shadow.assert_selector "#play[icon=pause]"
-    shadow.find("#wave").send_keys(:space)
+    wave.send_keys(:space)
     shadow.assert_selector "#play[icon=play]"
     assert_not playing?
   end
