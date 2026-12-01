@@ -1,7 +1,7 @@
-// Only running imports are polled: "waiting" for the user's Mac script, then
-// "converting" on the server. Closing the dialog stops polling, not the import;
+// Only running imports are polled: "waiting" for the user's Mac script,
+// "fetching" once the script started, then "converting" on the server. Closing the dialog stops polling, not the import;
 // reopening discovers it again through the account API.
-export const importActive = job => ['waiting','converting'].includes(job?.state);
+export const importActive = job => ['waiting','fetching','converting'].includes(job?.state);
 // The command the user pastes in the Mac Terminal (web/public/youtube-import.sh).
 // Every part comes from Rails (canonical URL, numeric id, alphanumeric token), so
 // single quotes are enough; anything else gives no command rather than shell text.

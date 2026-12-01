@@ -847,7 +847,8 @@ export class ProjectsWorkspace extends EventTarget {
     const url=element('input',{id:`${id}-url`,type:'url',required:true,placeholder:'https://www.youtube.com/watch?v=…',autocomplete:'off'});
     const label=element('label',{htmlFor:url.id,textContent:'Video URL'});
     const start=button('Import audio',{type:'submit',primary:true});
-    // Fallback only: shown when opening by itself was declined or failed.
+    // Cancel only once the script started: before that, the close button is enough
+    // (the command expires). Open is a fallback when opening by itself was declined or failed.
     const cancel=button('Cancel import'),open=button(onImported ? 'Use in Play' : 'Open in Studio',{primary:true});
     const status=element('p',{role:'status',className:'host-help',textContent:'Checking server…'});
     const progress=element('progress',{max:100,hidden:true});
@@ -874,7 +875,7 @@ export class ProjectsWorkspace extends EventTarget {
       if(Number.isFinite(job?.progress))progress.value=job.progress;else progress.removeAttribute('value');
       form.hidden=active||ready||(pending&&!job);
       start.disabled=!available||active||pending;url.disabled=active||pending;destination.root.inert=active||pending;
-      cancel.hidden=!active;cancel.disabled=pending;
+      cancel.hidden=!active||job.state==='waiting';cancel.disabled=pending;
       open.hidden=!(ready&&retry);open.disabled=opening;
       if(ready&&openedId!==job.id){openedId=job.id;void openImported();}
     };

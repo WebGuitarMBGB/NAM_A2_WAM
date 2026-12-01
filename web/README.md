@@ -416,7 +416,12 @@ VPS. The audio is fetched on the user's Mac by `public/youtube-import.sh`
 2. The dialog shows the command to paste in Terminal, built from the
    canonical URL, the import id and the token:
    `curl -fsSL https://fretwork.eu/youtube-import.sh | sh -s -- VIDEO_URL UPLOAD_URL TOKEN`.
-3. The script keeps `yt-dlp_macos` and, unless Deno is installed, Deno in
+3. The script first sends `started=1` with the token to the upload route
+   below: the import moves to `fetching`, and the dialog swaps the command
+   for the download status and a Cancel button. A second run of the same
+   command is refused there (409), a cancelled import too (410), before
+   anything is downloaded. If Fretwork cannot be reached, the script carries on.
+   The script keeps `yt-dlp_macos` and, unless Deno is installed, Deno in
    `~/Library/Caches/Fretwork` (checked against their release checksums;
    yt-dlp updated weekly with `yt-dlp -U`). It fetches the audio stream as
    served (m4a, else webm), without FFmpeg, and sends it to
@@ -424,13 +429,16 @@ VPS. The audio is fetched on the user's Mac by `public/youtube-import.sh`
    and the title. On failure it sends `error=` with yt-dlp's last `ERROR:`
    line, shown in the dialog.
 4. The upload route (`Api::AudioImportUploadsController`, no session, no
-   CSRF) accepts the token once, within 20 minutes, while the import waits.
+   CSRF) accepts the token once, within 20 minutes, while the import waits
+   or fetches.
    It checks the file with `ffprobe` (m4a, webm or mp3 with an audio stream,
    ≤30 min, ≤100 MiB) and `AudioImportPublisher` publishes it: a Play backing
    track, or the original of a new or chosen Studio project. The video id and
    URL come from the import, never from the script.
-5. The dialog polls the import (`waiting`, `converting`, then `ready`,
-   `error` or `cancelled`) and opens the result as before.
+5. The dialog polls the import (`waiting`, `fetching`, `converting`, then
+   `ready`, `error` or `cancelled`) and opens the result as before. It offers
+   Cancel only once the script started; before that, closing the dialog is
+   enough and the command expires.
 
 The first import downloads about 75 MB (yt-dlp, and Deno when missing); later
 imports only fetch the audio. `test/scripts/youtube_import_script_test.rb` runs

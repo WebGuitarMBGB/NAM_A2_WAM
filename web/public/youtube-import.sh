@@ -38,6 +38,18 @@ case "$UPLOAD_URL" in https://*/api/audio_imports/*/upload|http://localhost:*/ap
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/fretwork-youtube.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
+# Tells Fretwork the command started: the page shows the download and offers to
+# cancel it. Refused when this command is already running, expired or cancelled.
+# Fretwork unreachable: carry on, the upload will say.
+code=$(curl -sS -o "$WORK/start.json" -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
+  --form-string "started=1" "$UPLOAD_URL" 2>/dev/null) || code=000
+case "$code" in
+  2??) ;;
+  000) say "Fretwork: could not reach Fretwork; trying anyway" ;;
+  *) error=$(sed -n 's/.*"error":"\([^"]*\)".*/\1/p' "$WORK/start.json" 2>/dev/null)
+     die "${error:-the import could not start}" ;;
+esac
+
 install_ytdlp() {
   say "Fretwork: downloading yt-dlp…"
   mkdir -p "$CACHE"

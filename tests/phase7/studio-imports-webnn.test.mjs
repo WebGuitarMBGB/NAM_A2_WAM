@@ -79,8 +79,8 @@ test('WebNN context loss interrupts reference or inference work, without waiting
  assert.equal(await contextGuard(null)(Promise.resolve(7)),7);
 });
 
-test('YouTube imports are active while waiting for the Mac script or converting on the server',()=>{
- assert.deepEqual(['waiting','converting','ready','error','cancelled','queued'].map(state=>importActive({state})),[true,true,false,false,false,false]);
+test('YouTube imports are active while waiting for the Mac script, while it fetches, and converting on the server',()=>{
+ assert.deepEqual(['waiting','fetching','converting','ready','error','cancelled','queued'].map(state=>importActive({state})),[true,true,true,false,false,false,false]);
 });
 
 test('the Terminal command carries the canonical video URL, upload link and token, and refuses anything else',()=>{

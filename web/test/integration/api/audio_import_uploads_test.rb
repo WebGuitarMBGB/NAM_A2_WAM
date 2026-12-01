@@ -55,7 +55,41 @@ class Api::AudioImportUploadsTest < ActionDispatch::IntegrationTest
     @record.update_columns(created_at: 21.minutes.ago)
     upload;assert_response :not_found
     record = users(:alice).audio_imports.create!(url: "https://www.youtube.com/watch?v=9rPbKNMjuzI", state: "cancelled")
-    upload(record);assert_response :not_found
+    upload(record);assert_response :gone
+    assert_equal "Import cancelled in Fretwork", response.parsed_body["error"]
+  end
+
+  test "the script's start signal moves the import to fetching, once: a second run of the command is refused" do
+    upload(file: nil, started: "1")
+    assert_response :no_content
+    assert_equal [ "fetching", "Downloading on your Mac…" ], @record.reload.values_at(:state, :message)
+    assert_nil @record.snapshot[:uploadToken], "the dialog hides the command"
+    upload(file: nil, started: "1")
+    assert_response :conflict
+    assert_match(/already running/, response.parsed_body["error"])
+    assert_equal "fetching", @record.reload.state
+  end
+
+  test "a fetching import accepts the upload of the running script" do
+    upload(file: nil, started: "1")
+    assert_difference("BackingTrack.count", 1) { upload(title: "Clip") }
+    assert_response :created
+    assert_equal "ready", @record.reload.state
+  end
+
+  test "cancelling while the script fetches refuses its upload" do
+    upload(file: nil, started: "1")
+    @record.update!(state: "cancelled")
+    assert_no_difference("BackingTrack.count") { upload }
+    assert_response :gone
+  end
+
+  test "the start signal is refused with a wrong token, or once the link expired" do
+    upload(file: nil, started: "1", token: "wrong");assert_response :not_found
+    assert_equal "waiting", @record.reload.state
+    @record.update_columns(created_at: 21.minutes.ago)
+    upload(file: nil, started: "1");assert_response :not_found
+    assert_equal "waiting", @record.reload.state
   end
 
   test "a file that is not audio, or no file, fails the import" do

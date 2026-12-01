@@ -13,10 +13,12 @@ class YoutubeImportScriptTest < ActiveSupport::TestCase
     FileUtils.mkdir_p([ @bin, File.join(@home, "Library/Caches/Fretwork") ])
     # curl: logs its arguments, one per line. Downloads of Deno's zip get a
     # zip holding a fake deno, its checksum file the matching sum (or $BAD_SUM).
+    # The start signal gets HTTP $START_CODE (204) and the body $START_BODY.
     stub("curl", <<~'SH')
       printf '%s\n' "$@" --- >> "$HOME/curl.log"
-      out=""; url=""
-      while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; *) url="$1" ;; esac; shift; done
+      out=""; url=""; started=""
+      while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; started=1) started=1 ;; *) url="$1" ;; esac; shift; done
+      if [ -n "$started" ]; then printf '%s' "${START_BODY:-}" > "$out"; printf '%s' "${START_CODE:-204}"; exit 0; fi
       case "$url" in
         *.zip) dir=$(mktemp -d); printf '#!/bin/sh\n' > "$dir/deno"; (cd "$dir" && /usr/bin/zip -q "$out" deno) ;;
         *.sha256sum) printf '%s  deno.zip\n' "${BAD_SUM:-$(shasum -a 256 "${out%.sha256sum}" | awk '{ print $1 }')}" > "$out" ;;
@@ -66,6 +68,32 @@ class YoutubeImportScriptTest < ActiveSupport::TestCase
     assert_equal UPLOAD, call.last
     assert(call.any? { |arg| arg.match?(%r{\Aaudio=@.+/audio\.m4a\z}) })
     assert_match(/My song" is ready/, errors)
+  end
+
+  test "tells Fretwork it started before fetching anything" do
+    recording_ytdlp
+    run_script("https://youtu.be/9rPbKNMjuzI", UPLOAD, "secret")
+    first = curl_calls.first
+    assert_includes first, "started=1"
+    assert_includes first, "Authorization: Bearer secret"
+    assert_equal UPLOAD, first.last
+  end
+
+  test "stops before fetching when Fretwork refuses the start, with its reason" do
+    recording_ytdlp
+    _out, errors, status = run_script("https://youtu.be/9rPbKNMjuzI", UPLOAD, "secret",
+      env: { "START_CODE" => "409", "START_BODY" => '{"error":"This command is already running"}' })
+    assert_not status.success?
+    assert_match(/Fretwork: This command is already running/, errors)
+    assert_not File.exist?(File.join(@home, "ytdlp.log"))
+    assert_equal 1, curl_calls.size
+  end
+
+  test "carries on when Fretwork cannot be reached for the start signal" do
+    recording_ytdlp
+    _out, errors, _status = run_script("https://youtu.be/9rPbKNMjuzI", UPLOAD, "secret", env: { "START_CODE" => "000" })
+    assert_match(/could not reach Fretwork; trying anyway/, errors)
+    assert File.exist?(File.join(@home, "ytdlp.log"))
   end
 
   test "reports yt-dlp's error to the import and fails" do

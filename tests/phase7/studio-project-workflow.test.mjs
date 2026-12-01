@@ -161,6 +161,14 @@ test('YouTube import resumes only a running job and opens the finished project b
    "curl -fsSL https://fretwork.test/youtube-import.sh | sh -s -- 'https://www.youtube.com/watch?v=9rPbKNMjuzI' 'https://fretwork.test/api/audio_imports/4/upload' 'abc123'");
   assert.equal(all(dialogOf()).find(node=>node.tag==='form').hidden,true);
   assert.equal(all(dialogOf()).find(node=>node.tag==='progress').hidden,true,'no progress bar while waiting for the script');
+  assert.equal(find('Cancel import').hidden,true,'the close button is enough before the script starts');
+  // The script started on the Mac: the command gives way to the download, which can be cancelled.
+  polled={id:4,state:'fetching',message:'Downloading on your Mac…'};
+  await new Promise(r=>setTimeout(r,1100));await tick();
+  assert.equal(command.hidden,true);
+  assert.equal(find('Cancel import').hidden,false);
+  assert.equal(all(dialogOf()).find(node=>node.tag==='progress').hidden,false);
+  assert.ok(all(dialogOf()).some(node=>node.textContent==='Downloading on your Mac…'));
   polled={id:4,state:'ready',projectId:null,backingTrackId:'upload-5',message:'Audio ready in Play'};
   await new Promise(r=>setTimeout(r,1100));await tick();await tick();
   assert.deepEqual(imported,['upload-5']);assert.deepEqual(play.calls,[]);

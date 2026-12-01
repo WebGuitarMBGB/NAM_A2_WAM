@@ -1,14 +1,16 @@
 require "open3"
 
-# The user's local script (public/youtube-import.sh) uploads the YouTube audio
-# of a waiting AudioImport here, or reports why it could not fetch it. No
-# session: the import's single-use upload token is the only credential.
+# The user's local script (public/youtube-import.sh) says here that it started
+# (started=1), then uploads the YouTube audio of the AudioImport, or reports why
+# it could not fetch it. No session: the import's upload token is the only
+# credential. A second run of the same command is refused when it starts.
 class Api::AudioImportUploadsController < ActionController::API
   # ffprobe format names the browsers decode, and the type stored with the blob.
   FORMATS = { "mov,mp4,m4a,3gp,3g2,mj2" => [ "audio/mp4", "m4a" ], "matroska,webm" => [ "audio/webm", "webm" ], "mp3" => [ "audio/mpeg", "mp3" ] }.freeze
 
   def create
-    record = claim or return render(json: { error: "Upload link expired or already used; start the import again in Fretwork" }, status: :not_found)
+    return start if params[:started].present?
+    record = claim or return refuse
     if params[:error].present?
       mark_error(record, "YouTube: #{params[:error].to_s.squish.truncate(200)}")
       return head(:no_content)
@@ -31,17 +33,41 @@ class Api::AudioImportUploadsController < ActionController::API
   end
 
   private
-    # The waiting import of this token, moved to "converting" so the token
-    # works once. nil when unknown, expired, cancelled or already used.
-    def claim
+    # The script started on the user's Mac: the dialog hides the command and
+    # offers to cancel. Only the first run of a command gets here.
+    def start
+      record = tokened or return refuse
+      started = AudioImport.where(id: record.id, state: "waiting", upload_token: record.upload_token).where("created_at > ?", AudioImport::UPLOAD_WINDOW.ago)
+        .update_all(state: "fetching", message: "Downloading on your Mac…", updated_at: Time.current)
+      started == 1 ? head(:no_content) : refuse(record.reload)
+    end
+
+    # The import whose upload token the request carries, whatever its state.
+    def tokened
       token = ActionController::HttpAuthentication::Token.token_and_options(request)&.first.to_s
       return if token.blank?
-      record = AudioImport.find_by(id: params[:audio_import_id], state: "waiting")
-      return unless record&.upload_token && ActiveSupport::SecurityUtils.secure_compare(record.upload_token, token)
-      return unless record.created_at > AudioImport::UPLOAD_WINDOW.ago
-      claimed = AudioImport.where(id: record.id, state: "waiting", upload_token: record.upload_token)
+      record = AudioImport.find_by(id: params[:audio_import_id])
+      record if record&.upload_token && ActiveSupport::SecurityUtils.secure_compare(record.upload_token, token)
+    end
+
+    # The waiting or fetching import of this token, moved to "converting" so
+    # the token works once. nil when unknown, expired, cancelled or already used.
+    def claim
+      record = tokened
+      return unless record && record.created_at > AudioImport::UPLOAD_WINDOW.ago
+      claimed = AudioImport.where(id: record.id, state: %w[waiting fetching], upload_token: record.upload_token)
         .update_all(state: "converting", upload_token: nil, message: "Checking audio…", heartbeat_at: Time.current, updated_at: Time.current)
       record.reload if claimed == 1
+    end
+
+    # Why the script cannot go on, in words it prints in the Terminal.
+    def refuse(record = tokened)
+      expired = record && record.created_at <= AudioImport::UPLOAD_WINDOW.ago
+      case !expired && record&.state
+      when "fetching" then render json: { error: "This command is already running; wait for it, or cancel the import in Fretwork" }, status: :conflict
+      when "cancelled" then render json: { error: "Import cancelled in Fretwork" }, status: :gone
+      else render json: { error: "Upload link expired or already used; start the import again in Fretwork" }, status: :not_found
+      end
     end
 
     def mark_error(record, message)

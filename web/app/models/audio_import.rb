@@ -1,8 +1,9 @@
-# A YouTube import: "waiting" for the user's local script (public/youtube-import.sh)
-# to upload the audio with upload_token, then "converting" while the server
-# checks and publishes it (AudioImportPublisher).
+# A YouTube import: "waiting" for the user's local script (public/youtube-import.sh),
+# "fetching" once the script has said it started (it downloads on the user's Mac),
+# then "converting" while the server checks and publishes the uploaded audio
+# (AudioImportPublisher). The script authenticates with the single-use upload_token.
 class AudioImport < ApplicationRecord
-  ACTIVE = %w[waiting converting].freeze
+  ACTIVE = %w[waiting fetching converting].freeze
   TERMINAL = %w[ready error cancelled].freeze
   MAX_BYTES = 100.megabytes
   MAX_DURATION = 1800
