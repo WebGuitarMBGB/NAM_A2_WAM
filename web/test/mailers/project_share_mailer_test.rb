@@ -19,4 +19,16 @@ class ProjectShareMailerTest < ActionMailer::TestCase
     share.update!(role: "editor")
     assert_includes ProjectShareMailer.with(share:).shared.html_part.body.to_s, "add tracks and change every track"
   end
+
+  test "invites an email with no account, with the link and how to sign in" do
+    invitation = projects(:bob_jam).invitations.create!(email: "carol@example.com", role: "editor")
+    mail = ProjectShareMailer.with(invitation:).invited
+    assert_equal [ "carol@example.com" ], mail.to
+    assert_equal "Bob Durand invited you to “Bob jam” on Fretwork", mail.subject
+    [ mail.text_part, mail.html_part ].each do |part|
+      assert_includes part.body.to_s, "http://example.com/rack/?project=#{invitation.project_id}"
+      assert_includes part.body.to_s, "add tracks and change every track"
+      assert_includes part.body.to_s, "sign in with carol@example.com"
+    end
+  end
 end

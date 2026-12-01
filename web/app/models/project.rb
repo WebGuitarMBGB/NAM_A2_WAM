@@ -5,6 +5,7 @@ class Project < ApplicationRecord
   has_many :tracks, -> { order(:position, :id) }, dependent: :destroy, inverse_of: :project
   has_many :shares, class_name: "ProjectShare", dependent: :delete_all
   has_many :shared_with, through: :shares, source: :user
+  has_many :invitations, class_name: "ProjectInvitation", dependent: :delete_all
 
   normalizes :name, with: ->(name) { name.squish }
   validates :name, presence: true, length: { maximum: 120 }

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_100000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -89,6 +89,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_140000) do
     t.index ["user_id", "creation_key"], name: "index_presets_on_user_id_and_creation_key", unique: true
     t.index ["user_id", "updated_at"], name: "index_presets_on_user_id_and_updated_at"
     t.index ["user_id"], name: "index_presets_on_user_id"
+  end
+
+  create_table "project_invitations", force: :cascade do |t|
+    t.integer "project_id", null: false
+    t.string "email", null: false
+    t.string "role", default: "viewer", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["email"], name: "index_project_invitations_on_email"
+    t.index ["project_id", "email"], name: "index_project_invitations_on_project_id_and_email", unique: true
+    t.index ["project_id"], name: "index_project_invitations_on_project_id"
   end
 
   create_table "project_shares", force: :cascade do |t|
@@ -248,6 +259,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_140000) do
   add_foreign_key "backing_tracks", "users"
   add_foreign_key "favorites", "users"
   add_foreign_key "presets", "users"
+  add_foreign_key "project_invitations", "projects", on_delete: :cascade
   add_foreign_key "project_shares", "projects", on_delete: :cascade
   add_foreign_key "project_shares", "users"
   add_foreign_key "projects", "separations", column: "active_separation_id", on_delete: :nullify

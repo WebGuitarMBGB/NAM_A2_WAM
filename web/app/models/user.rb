@@ -22,6 +22,8 @@ class User < ApplicationRecord
   # Tracks added to other people's projects stay there, owned by the project
   # owner who hosts them (docs/PROJECT_SHARING.md).
   before_destroy :hand_over_contributed_tracks, prepend: true
+  # Shares the owner sent to this email before the account existed.
+  after_create { ProjectInvitation.accept_for(self) }
 
   NAME_MAX = 50
 

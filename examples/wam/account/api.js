@@ -123,6 +123,9 @@ export default class AccountApi {
   shareProject(projectId, email, role = 'viewer') { return this.request('POST', `${projectPath(projectId)}/shares`, {email, role}); }
   updateShare(projectId, id, role) { return this.request('PATCH', `${projectPath(projectId)}/shares/${encodeURIComponent(id)}`, {role}); }
   unshareProject(projectId, id) { return this.request('DELETE', `${projectPath(projectId)}/shares/${encodeURIComponent(id)}`); }
+  // Invitations: emails with no account yet, listed by shareProject's answer ({pending: true}) and the project payload.
+  updateInvitation(projectId, id, role) { return this.request('PATCH', `${projectPath(projectId)}/invitations/${encodeURIComponent(id)}`, {role}); }
+  cancelInvitation(projectId, id) { return this.request('DELETE', `${projectPath(projectId)}/invitations/${encodeURIComponent(id)}`); }
   // A member removes their own access.
   leaveProject(projectId) { return this.request('DELETE', `${projectPath(projectId)}/shares/mine`); }
 

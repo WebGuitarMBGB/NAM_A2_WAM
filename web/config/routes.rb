@@ -60,6 +60,7 @@ Rails.application.routes.draw do
       resources :shares, only: %i[index create update destroy], module: :projects do
         delete :mine, on: :collection, action: :leave
       end
+      resources :invitations, only: %i[update destroy], module: :projects
     end
   end
 end

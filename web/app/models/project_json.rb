@@ -26,6 +26,7 @@ module ProjectJson
     json[:separations] = batches.includes(:creator, :parts).order(:created_at).map { |separation| self.separation(separation) }
     json[:activeSeparationId] = project.active_separation_id
     json[:shares] = project.shares.includes(:user).order(:created_at).map { |share| self.share(share) } if json[:owned]
+    json[:invitations] = project.invitations.order(:created_at).map { |invitation| self.invitation(invitation) } if json[:owned]
     json
   end
 
@@ -74,6 +75,11 @@ module ProjectJson
 
   def share(share)
     { id: share.id, userId: share.user_id, email: share.user.email, name: share.user.display_name, role: share.role }
+  end
+
+  # An invitation to an email with no account yet: listed with the shares, pending.
+  def invitation(invitation)
+    { id: invitation.id, email: invitation.email, role: invitation.role, pending: true }
   end
 
   private

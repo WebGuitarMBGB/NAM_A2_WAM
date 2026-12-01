@@ -104,6 +104,16 @@ class WorkspacesTest < ApplicationSystemTestCase
     assert_no_selector "#studioHome", visible: true
   end
 
+  test "a guest opening a shared-project link is asked to sign in to open it" do
+    visit "/rack/?project=#{projects(:bob_jam).id}"
+    wait_for_rack
+    assert_selector "body[data-workspace=projects]"
+    assert_selector "#projectsEmptyTitle", text: "Sign in to open the shared project"
+    assert_selector "#projectsEmptyText", text: "the email address the invitation went to"
+    assert_selector "#projectsEmptyAction", text: "Sign in", visible: true
+    page.execute_script("localStorage.removeItem('nam-a2-wam.linked-project')")
+  end
+
   private
     def switch_to(workspace)
       find("[data-nav=#{workspace}]").click # Play and Studio are entries of the left navigation column

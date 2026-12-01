@@ -14,4 +14,16 @@ class ProjectShareMailer < ApplicationMailer
     @url = rack_url(trailing_slash: true, project: @project.id)
     mail to: share.user.email, subject: "#{@owner} shared “#{@project.name}” with you"
   end
+
+  # Invites an email with no account yet; signing in with it creates the
+  # account, and the project is then shared with it.
+  def invited
+    invitation = params[:invitation]
+    @project = invitation.project
+    @owner = @project.user.display_name
+    @access = ACCESS.fetch(invitation.role)
+    @email = invitation.email
+    @url = rack_url(trailing_slash: true, project: @project.id)
+    mail to: @email, subject: "#{@owner} invited you to “#{@project.name}” on Fretwork"
+  end
 end

@@ -51,7 +51,7 @@ export function describeProject(project, {dirty = false, previewTracks = null} =
   const tracks = projectTrackCount(project), role = projectRole(project);
   return {
     kicker: previewTracks ? `Project · ${plural(previewTracks.length, 'track')} · unsaved instruments` : [project.owned ? 'Project' : `Shared by ${project.owner?.name || 'another user'}`, plural(tracks, 'track'),
-      project.owned && shareSummary(project.shares)].filter(Boolean).join(' · '),
+      project.owned && shareSummary(peopleWithAccess(project))].filter(Boolean).join(' · '),
     meta: previewTracks ? 'Listen and remix the separated instruments here. Save project to keep their audio. The original remains available for a new separation.' : ROLE_META[role] ?? '',
     saveState: previewTracks ? 'Unsaved instruments' : dirty ? 'Unsaved changes' : role === 'viewer' ? 'Read-only' : 'Saved',
   };
@@ -68,6 +68,9 @@ export const CONTRIBUTIONS_VISIBILITIES = [
   {id: 'everyone', label: 'Everyone with access'},
   {id: 'owner', label: 'Only me and editors'},
 ];
+
+// The people with access and the pending invitations, for the summary.
+export const peopleWithAccess = (project) => [...(project?.shares ?? []), ...(project?.invitations ?? [])];
 
 // "Shared with Ana" / "Shared with 3 people"; '' when not shared.
 export function shareSummary(shares = []) {

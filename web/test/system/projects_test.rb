@@ -241,11 +241,15 @@ class ProjectsTest < ApplicationSystemTestCase
     click_on "Share"
     within("dialog[open]") do
       assert_text "Only you can open this project."
-      fill_in "Email of their account", with: "nobody@example.com"
+      fill_in "Email", with: "nobody@example.com" # no account: an invitation, pending
       click_on "Share"
-      assert_selector "[role=alert]", text: "No account uses nobody@example.com"
+      assert_selector ".share-person.pending", text: "nobody@example.com"
+      assert_selector ".share-person.pending tl-badge", text: /invited/i
+      find("tl-icon-button[aria-label='Cancel the invitation of nobody@example.com']").click
+      assert_no_selector ".share-person.pending"
+      assert_empty projects(:alice_song).invitations
 
-      fill_in "Email of their account", with: "bob@example.com"
+      fill_in "Email", with: "bob@example.com"
       find("select[aria-label='Role of the person you share with']").select "Contributor"
       click_on "Share"
       assert_selector ".share-person", text: users(:bob).display_name

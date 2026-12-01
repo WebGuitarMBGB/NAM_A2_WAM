@@ -28,7 +28,7 @@ import {StudioSeparationView} from './StudioSeparationView.js';
 import {separationSources} from './StudioSeparation.js';
 import {ProjectTimeline} from './ProjectTimeline.js';
 import {BPM_RANGE, INSTRUMENTS, barBeat, clampBpm, defaultTrackName, describeProject, formatClock, projectTrackCount, timelineTracks,
-  initials, instrumentLabel, originLabel, liveTrackId, loopAround, loopFromBars, loopLabel, loopToBars, moveTrack, rememberLoop, rememberedLoop, nameFromFile, orderChanged, shareSummary, plural, presetValue, timelineLength, toggleMonitoring,
+  initials, instrumentLabel, originLabel, liveTrackId, loopAround, loopFromBars, loopLabel, loopToBars, moveTrack, rememberLoop, rememberedLoop, nameFromFile, orderChanged, peopleWithAccess, shareSummary, plural, presetValue, timelineLength, toggleMonitoring,
   tempoLabel, trackChanges, twoDigits, MIX_FIELDS, usesPreset, usesTrackPreset, withInstrument, defaultPresetFields, SHARE_ROLES, CONTRIBUTIONS_VISIBILITIES} from './ProjectsModel.js';
 
 const LAST_PROJECT_KEY = 'nam-a2-wam.project';
@@ -985,12 +985,14 @@ export class ProjectsWorkspace extends EventTarget {
     if (values) this.setTracks(this.project.tracks.map((entry) => (entry.id === id ? withInstrument({...entry, name: values.name}, values.instrument) : entry)), {label: `Edit ${track.name}`});
   }
 
-  // Shares with a role, saved at once: add by account email, change the role
-  // or remove per person, and choose who sees the contributors' tracks.
+  // Shares with a role, saved at once: add by email (an email with no account
+  // gets an invitation, listed as pending until their first sign-in), change
+  // the role or remove per person, and choose who sees the contributors' tracks.
   async shareDialog() {
     if (!this.owned) return;
     const {project} = this;
     project.shares ??= [];
+    project.invitations ??= [];
     const {dialog, body, id} = createDialog({title: 'Share project', eyebrow: project.name, className: 'project-dialog share-dialog'});
     const form = element('form', {className: 'share-add'});
     const email = element('input', {id: `${id}-email`, type: 'email', required: true, placeholder: 'name@example.com', autocomplete: 'off'});
@@ -999,7 +1001,8 @@ export class ProjectsWorkspace extends EventTarget {
     const row = element('div', {className: 'share-add-row'});
     row.append(email, newRole.wrapper, submit);
     const error = element('p', {className: 'share-error', role: 'alert', hidden: true});
-    form.append(element('label', {htmlFor: email.id, textContent: 'Email of their account'}), row, error);
+    form.append(element('label', {htmlFor: email.id, textContent: 'Email'}), row,
+      element('p', {className: 'host-help', textContent: 'No account yet? They get an invitation and join once they sign in with this email.'}), error);
     const heading = element('h3', {className: 'share-list-title'});
     const list = element('ul', {className: 'share-list'});
     const empty = element('p', {className: 'host-help', textContent: 'Only you can open this project.'});
@@ -1010,54 +1013,76 @@ export class ProjectsWorkspace extends EventTarget {
       this.renderHeader();
       renderList();
     };
-    const renderList = () => {
-      heading.textContent = `People with access · ${twoDigits(project.shares.length)}`;
-      empty.hidden = project.shares.length > 0;
-      list.replaceChildren(...project.shares.map((share) => {
-        const item = element('li', {className: 'share-person'});
-        const who = share.name || share.email;
-        const text = element('span', {className: 'share-person-text'});
-        text.append(element('strong', {textContent: who}));
-        if (who !== share.email) text.append(element('small', {textContent: share.email}));
-        const role = roleSelect(`${id}-role-${share.id}`, share.role ?? 'viewer', `Role of ${who}`);
-        role.select.onchange = async () => {
-          const value = role.select.value;
-          role.select.disabled = true;
-          try {
-            Object.assign(share, await this.api.updateShare(project.id, share.id, value));
-            this.report(`${who} is now ${SHARE_ROLES.find((entry) => entry.id === share.role)?.label.toLowerCase()} of “${project.name}”`);
-          } catch (failure) {
-            role.select.value = share.role ?? 'viewer';
-            this.report(`Role not changed: ${failure.message}`, true);
-          } finally { role.select.disabled = false; }
-        };
-        const remove = document.createElement('tl-icon-button');
-        Object.entries({icon: 'close', size: 'sm', variant: 'danger', 'aria-label': `Stop sharing with ${who}`, title: 'Stop sharing'})
-          .forEach(([key, value]) => remove.setAttribute(key, value));
-        remove.onclick = async () => {
-          remove.setAttribute('disabled', '');
-          try {
-            await this.api.unshareProject(project.id, share.id);
-            project.shares = project.shares.filter((entry) => entry.id !== share.id);
+    const roleLabel = (role) => SHARE_ROLES.find((entry) => entry.id === role)?.label.toLowerCase();
+    // A member (share) or a pending invitation: same row, its own API calls and wording.
+    const person = (entry, pending) => {
+      const item = element('li', {className: `share-person${pending ? ' pending' : ''}`});
+      const who = entry.name || entry.email;
+      const text = element('span', {className: 'share-person-text'});
+      text.append(element('strong', {textContent: who, title: entry.email}));
+      if (pending) {
+        // Under the email, so the email keeps the row's width.
+        const badge = document.createElement('tl-badge');
+        Object.entries({tone: 'warning', variant: 'eyebrow', dot: '', title: 'Joins once they sign in with this email'}).forEach(([key, value]) => badge.setAttribute(key, value));
+        badge.textContent = 'Invited';
+        text.append(badge);
+      } else if (who !== entry.email) text.append(element('small', {textContent: entry.email}));
+      const role = roleSelect(`${id}-${pending ? 'invitation' : 'role'}-${entry.id}`, entry.role ?? 'viewer', `Role of ${who}`);
+      role.select.onchange = async () => {
+        const value = role.select.value;
+        role.select.disabled = true;
+        try {
+          Object.assign(entry, await (pending ? this.api.updateInvitation(project.id, entry.id, value) : this.api.updateShare(project.id, entry.id, value)));
+          this.report(pending ? `${who} will join “${project.name}” as ${roleLabel(entry.role)}` : `${who} is now ${roleLabel(entry.role)} of “${project.name}”`);
+        } catch (failure) {
+          role.select.value = entry.role ?? 'viewer';
+          this.report(`Role not changed: ${failure.message}`, true);
+        } finally { role.select.disabled = false; }
+      };
+      const remove = document.createElement('tl-icon-button');
+      const removeLabel = pending ? `Cancel the invitation of ${who}` : `Stop sharing with ${who}`;
+      Object.entries({icon: 'close', size: 'sm', variant: 'danger', 'aria-label': removeLabel, title: pending ? 'Cancel invitation' : 'Stop sharing'})
+        .forEach(([key, value]) => remove.setAttribute(key, value));
+      remove.onclick = async () => {
+        remove.setAttribute('disabled', '');
+        try {
+          if (pending) {
+            await this.api.cancelInvitation(project.id, entry.id);
+            project.invitations = project.invitations.filter((other) => other.id !== entry.id);
+            this.report(`Invitation of ${who} cancelled`);
+          } else {
+            await this.api.unshareProject(project.id, entry.id);
+            project.shares = project.shares.filter((other) => other.id !== entry.id);
             this.report(`${who} no longer has access to “${project.name}”`);
-            changed();
-          } catch (failure) {
-            remove.removeAttribute('disabled');
-            this.report(`Access not removed: ${failure.message}`, true);
           }
-        };
-        item.append(element('span', {className: 'share-avatar', textContent: initials(who), ariaHidden: 'true'}), text, role.wrapper, remove);
-        return item;
-      }));
+          changed();
+        } catch (failure) {
+          remove.removeAttribute('disabled');
+          this.report(`${pending ? 'Invitation not cancelled' : 'Access not removed'}: ${failure.message}`, true);
+        }
+      };
+      item.append(element('span', {className: 'share-avatar', textContent: initials(who), ariaHidden: 'true'}), text, role.wrapper, remove);
+      return item;
+    };
+    const renderList = () => {
+      const count = project.shares.length + project.invitations.length;
+      heading.textContent = `People with access · ${twoDigits(count)}`;
+      empty.hidden = count > 0;
+      list.replaceChildren(...project.shares.map((share) => person(share, false)), ...project.invitations.map((invitation) => person(invitation, true)));
     };
     form.onsubmit = async (event) => {
       event.preventDefault();
       error.hidden = true;
       submit.disabled = true;
       try {
-        const share = await this.api.shareProject(project.id, email.value.trim(), newRole.select.value);
-        project.shares = [...project.shares, share];
-        this.report(`“${project.name}” shared with ${share.name || share.email}`);
+        const entry = await this.api.shareProject(project.id, email.value.trim(), newRole.select.value);
+        if (entry.pending) {
+          project.invitations = [...project.invitations, entry];
+          this.report(`Invitation to “${project.name}” sent to ${entry.email}`);
+        } else {
+          project.shares = [...project.shares, entry];
+          this.report(`“${project.name}” shared with ${entry.name || entry.email}`);
+        }
         email.value = '';
         changed();
       } catch (failure) {
@@ -1333,7 +1358,7 @@ export class ProjectsWorkspace extends EventTarget {
     this.$('projectDelete').disabled = Boolean(this.saving || this.separation?.busy || this.recording?.busy);
     // An own mix of tracks the user cannot edit, saved or not, can go back to the shared one.
     this.$('projectResetMix').hidden = !this.project || !this.project.tracks.some((track) => this.hasOwnMix(track));
-    this.$('projectShare').title = shareSummary(this.project?.shares) || 'Share this project';
+    this.$('projectShare').title = shareSummary(peopleWithAccess(this.project)) || 'Share this project';
     this.$('projectSave').hidden = !this.project || (!canAddTracks && !dirty); // a viewer only when their mix changed
     const saveLabel = canAddTracks ? 'Save project' : 'Save my mix';
     if (this.$('projectSave').textContent !== saveLabel) this.$('projectSave').textContent = saveLabel;
@@ -1359,8 +1384,11 @@ export class ProjectsWorkspace extends EventTarget {
     if (this.project) return;
     const [title, text, action, run] = !this.available
       ? ['Studio lives on the online rack', 'Sign in on the online rack to keep projects and their audio in your account.', null]
+      : !this.signedIn && this.openLinked && this.linkedProject()
+        ? ['Sign in to open the shared project', 'Someone shared a Studio project with you. Sign in with the email address the invitation went to. No password: we email you a link, and a new address gets an account.',
+          'Sign in', () => this.requestSignIn()]
       : !this.signedIn
-        ? ['Sign in to use projects', 'Projects and their audio are kept in your account, and can be shared read-only with other users.',
+        ? ['Sign in to use projects', 'Projects and their audio are kept in your account, and you can share them with other people.',
           'Sign in', () => this.requestSignIn()]
         : ['Create your first project', 'Start an empty project, or import an audio file as its first track.',
           'New project', () => this.createProjectDialog()];

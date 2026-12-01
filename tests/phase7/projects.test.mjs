@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {tempoLabel, barBeat, loopAround, loopFromBars, loopLabel, loopToBars, rememberLoop, rememberedLoop, snapLoop, clampBpm, initials, moveTrack, orderChanged, shareSummary, defaultTrackName, describeProject, formatClock, groupProjects, liveTrackId, nameFromFile, panLabel, presetFields, presetValue,
+import {tempoLabel, barBeat, loopAround, loopFromBars, loopLabel, loopToBars, rememberLoop, rememberedLoop, snapLoop, clampBpm, initials, moveTrack, orderChanged, peopleWithAccess, shareSummary, defaultTrackName, describeProject, formatClock, groupProjects, liveTrackId, nameFromFile, panLabel, presetFields, presetValue,
   usesTrackPreset, originLabel, projectOptionLabel, rulerBars, timelineLength, toggleMonitoring, trackChanges, trackGain, volumeLabel, withInstrument, INSTRUMENTS, instrumentIcon}
   from '../../examples/wam/projects/ProjectsModel.js';
 import {ProjectPlayer} from '../../examples/wam/projects/ProjectPlayer.js';
@@ -518,6 +518,12 @@ test('the owner sees who a project is shared with', () => {
   assert.equal(describeProject({owned: true, tracks: [], shares: [{email: 'bob@example.com', name: 'bob@example.com'}]}).kicker,
     'Project · 0 tracks · Shared with bob@example.com');
   assert.equal(describeProject({owned: false, owner: {name: 'Bob'}, tracks: [], shares: undefined}).kicker, 'Shared by Bob · 0 tracks');
+  // Pending invitations (emails with no account yet) count with the members.
+  const invited = {owned: true, tracks: [], shares: [{email: 'bob@example.com', name: 'Bob'}], invitations: [{email: 'carol@example.com', pending: true}]};
+  assert.deepEqual(peopleWithAccess(invited).map((entry) => entry.email), ['bob@example.com', 'carol@example.com']);
+  assert.equal(describeProject(invited).kicker, 'Project · 0 tracks · Shared with 2 people');
+  assert.equal(describeProject({owned: true, tracks: [], invitations: [{email: 'carol@example.com'}]}).kicker, 'Project · 0 tracks · Shared with carol@example.com');
+  assert.deepEqual(peopleWithAccess(null), []);
   assert.deepEqual([initials('Ana Lima'), initials('bob@example.com'), initials('jean-luc.picard@x.io'), initials('')], ['AL', 'BO', 'JL', '?']);
 });
 

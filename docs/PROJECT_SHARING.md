@@ -3,8 +3,8 @@
 A Studio project belongs to one owner, who shares it with other accounts: a
 band working on a song, or a teacher and their students. The rules live in
 `web/app/models/project_permissions.rb`. Its tests are
-`web/test/models/project_permissions_test.rb`, `track_mix_test.rb` and
-`project_share_test.rb`.
+`web/test/models/project_permissions_test.rb`, `track_mix_test.rb`,
+`project_share_test.rb` and `project_invitation_test.rb`.
 
 ## Roles
 
@@ -24,6 +24,22 @@ Each person a project is shared with has a role (`project_shares.role`).
   ("First Last", required on every account), the email next to it in the
   sharing list.
 - A person who can edit a track sets its shared mix: everyone hears the change.
+
+## Invitations
+
+The owner shares by email. An email with an account gets a share at once. An
+email with no account gets an invitation (`project_invitations`) with the
+same roles, and an email that tells them how to sign in.
+
+- Signing in with that email creates the account, and every invitation sent
+  to it becomes a share with its role. The invitation is then deleted.
+- Pending invitations are listed with the shares (`pending: true`) and in the
+  project payload (`invitations`). Only the owner sees them, changes their
+  role or cancels them.
+- An invitation does not expire. It goes away when the owner cancels it or
+  deletes the project.
+- Shares and invitations are limited to 30 per owner per hour, because each
+  one sends an email.
 
 ## Own mix
 
@@ -68,4 +84,6 @@ track presets, not only in the interface.
 
 - No live collaboration. Members reopen a project to see what others added.
   When two people save the same track, the last save wins.
-- Invitations go to existing accounts only.
+- No anonymous access: someone without an account must create one to open a
+  shared project.
+- No resend of an invitation email.
