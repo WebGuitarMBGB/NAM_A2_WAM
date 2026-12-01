@@ -86,7 +86,7 @@ class WorkspacesTest < ApplicationSystemTestCase
     assert_selector "#presetSelect", visible: true
 
     switch_to "projects"
-    assert_selector "#rackDock .rack-dock-placeholder", visible: true
+    assert_no_selector "#rackDock", visible: true # Studio hides the dock until a project is open
 
     visit "/rack/"
     wait_for_rack
