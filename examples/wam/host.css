@@ -138,7 +138,7 @@ body[data-host-nav="collapsed"] .host-nav-toggle tl-icon { transform: rotate(-90
 .account-identity strong { color: var(--tl-text); font-size: var(--tl-fs-md); font-weight: 600; overflow-wrap: anywhere; }
 
 /* Settings dialog (SettingsView.js): section nav + content, as in the mockup. */
-.tl-modal-body > .settings-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); min-height: 340px; margin: -20px -20px 0; border-bottom: 1px solid var(--tl-border-subtle); }
+.tl-modal-body > .settings-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); min-height: 340px; margin: -20px; }
 .settings-layout nav { display: grid; align-content: start; gap: 3px; padding: var(--tl-space-3); background: var(--tl-surface-0); border-right: 1px solid var(--tl-border-subtle); }
 .settings-nav-item { display: flex; align-items: center; gap: var(--tl-space-2); height: 36px; color: var(--tl-text-muted); background: none; border-color: transparent; text-align: left; font-size: var(--tl-fs-sm); }
 .settings-nav-item[aria-current="page"] { color: var(--tl-text); background: var(--tl-surface-5); border-color: var(--tl-border); }

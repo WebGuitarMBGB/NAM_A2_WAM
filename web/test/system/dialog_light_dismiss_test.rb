@@ -14,7 +14,7 @@ class DialogLightDismissTest < ApplicationSystemTestCase
   test "a click outside closes the settings dialog, a click inside does not" do
     find("#settingsButton").click
     assert_selector "dialog.host-settings[open]"
-    find("dialog.host-settings h3", text: "Audio").click
+    find("dialog.host-settings h3", text: "General").click
     assert_selector "dialog.host-settings[open]"
 
     click_outside

@@ -1,6 +1,7 @@
 require "application_system_test_case"
 
-# Settings (topbar gear): Audio, General and Account sections.
+# Settings (navigation gear): General, Audio, Recording, Studio, Account and
+# Advanced, in that order (SETTINGS_ORDER in SettingsView.js).
 class SettingsTest < ApplicationSystemTestCase
   include RackAssets
 
@@ -10,19 +11,21 @@ class SettingsTest < ApplicationSystemTestCase
     wait_for_rack
   end
 
-  test "the gear opens Audio first and lists the sections in order" do
+  test "the gear opens General first and lists the sections in order" do
     find("#settingsButton").click
     within("dialog[open]", text: "Settings") do
-      assert_equal ["Audio", "General", "Account"], all(".settings-nav-item").map(&:text)
+      assert_equal ["General", "Audio", "Recording", "Studio", "Account", "Advanced"], all(".settings-nav-item").map(&:text)
+      assert_text "Theme"
+      click_on "Audio"
       assert_text "48,000 Hz"
       assert_text "Estimated output delay"
     end
   end
 
-  test "General keeps its session controls across openings" do
+  test "Advanced keeps its session controls across openings" do
     find("#settingsButton").click
     within("dialog[open]", text: "Settings") do
-      click_on "General"
+      click_on "Advanced"
       click_on "Save WAM state"
       assert_text "serialized bytes"
       find("tl-icon-button[aria-label=Close]").click
@@ -30,7 +33,7 @@ class SettingsTest < ApplicationSystemTestCase
     assert_no_css "dialog[open]"
     find("#settingsButton").click
     within("dialog[open]", text: "Settings") do
-      click_on "General" unless page.has_text?("Save WAM state", wait: 0)
+      click_on "Advanced" unless page.has_text?("Save WAM state", wait: 0)
       assert_text "serialized bytes"
       click_on "Restore state"
       assert_link "WAM FX Registry Lab", href: "./fx-test/"
