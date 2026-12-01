@@ -57,6 +57,9 @@ RUN test -f public/rack/plugins/nam-wam/nam-simd.wasm -a -f app/views/rack/show.
 # -j 1 disable parallel compilation to avoid a QEMU bug: https://github.com/rails/bootsnap/issues/495
 RUN bundle exec bootsnap precompile -j 1 app/ lib/
 
+# The heavy rack folders get their own layers in the final stage (below).
+RUN rm -rf public/rack/assets public/rack/source-separation public/rack/wamPlugins public/rack/plugins
+
 
 
 
@@ -70,6 +73,15 @@ USER 1000:1000
 
 # Copy built artifacts: gems, application
 COPY --chown=rails:rails --from=build "${BUNDLE_PATH}" "${BUNDLE_PATH}"
+
+# ~430 MB of rack assets (backing tracks, plugins, separation models), one
+# layer each, most stable first, before the app: a code change then ships only
+# the app layer (~70 MB, mostly Bootsnap's gem cache) instead of ~570 MB.
+COPY --chown=rails:rails public/rack/assets /rails/public/rack/assets
+COPY --chown=rails:rails public/rack/source-separation /rails/public/rack/source-separation
+COPY --chown=rails:rails public/rack/wamPlugins /rails/public/rack/wamPlugins
+COPY --chown=rails:rails public/rack/plugins /rails/public/rack/plugins
+
 COPY --chown=rails:rails --from=build /rails /rails
 
 # Entrypoint prepares the database.
