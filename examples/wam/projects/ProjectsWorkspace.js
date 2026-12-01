@@ -819,12 +819,30 @@ export class ProjectsWorkspace extends EventTarget {
     }
   }
 
+  // Apply saves the name, tempo and time signature at once (outside Save project and Undo, like the
+  // sharing visibility); other unsaved edits stay unsaved. A failure keeps the dialog open.
   async editProjectDialog() {
     if (!this.owned) return;
-    const values = await projectDialog({title: 'Edit project', confirmLabel: 'Apply', name: this.project.name, bpm: this.project.bpm, timeSignature: signatureOf(this.project.timeSignature),
-      intro: 'Update the project name and tempo, then save the project.'});
+    await projectDialog({title: 'Edit project', confirmLabel: 'Apply', name: this.project.name, bpm: this.project.bpm, timeSignature: signatureOf(this.project.timeSignature),
+      intro: 'Update the project name, tempo and time signature.', onSubmit: (values) => this.applyProjectSettings(values)});
+  }
+
+  async applyProjectSettings(values) {
+    const project = this.project, saved = this.saved;
+    if (!project || !saved || !this.owned) throw Error('No project open.');
+    if (this.saving || this.history?.busy || this.recording?.busy) throw Error('Wait for the current save or recording to finish.');
     // Choosing a tempo makes it the user's; renaming leaves its origin alone.
-    if (values) this.edit(values.bpm === this.project.bpm ? values : {...values, bpmSource: 'user'});
+    const bpmSource = values.bpm === project.bpm ? project.bpmSource ?? 'user' : 'user';
+    const bars = loopToBars(this.player?.loop, project.bpm, project.timeSignature);
+    const updated = await this.api.updateProject(project.id, {name: values.name, bpm: values.bpm, bpmSource, timeSignature: signatureOf(values.timeSignature)});
+    if (this.project !== project || this.saved !== saved) return;
+    const attributes = {name: updated.name, bpm: updated.bpm, bpmSource: updated.bpmSource, timeSignature: updated.timeSignature};
+    for (const target of [project, saved]) Object.assign(target, attributes);
+    // The loop keeps its bars at the new tempo.
+    if (this.player && this.player.loop.end > this.player.loop.start) this.player.setLoop(loopFromBars(bars, project.bpm, project.timeSignature));
+    this.replaceSummary?.(project);
+    this.render();
+    this.report(`“${project.name}” saved`);
   }
 
   async importAudioDialog() {
@@ -1478,7 +1496,9 @@ function formActions(dialog, confirmLabel) {
 }
 
 // Name + tempo. Resolves {name, bpm}, or null when cancelled.
-function projectDialog({title, confirmLabel, intro, name = '', bpm = BPM_RANGE.default, timeSignature = '4/4'}) {
+// onSubmit(values): awaited before closing (Edit project saves at once); a thrown error is shown
+// in the dialog, which stays open. Resolves the values, or null when cancelled.
+function projectDialog({title, confirmLabel, intro, name = '', bpm = BPM_RANGE.default, timeSignature = '4/4', onSubmit = null}) {
   return new Promise((resolve) => {
     const {dialog, body, id} = createDialog({title, eyebrow: 'Studio', className: 'project-dialog'});
     const form = element('form', {method: 'dialog'});
@@ -1491,12 +1511,28 @@ function projectDialog({title, confirmLabel, intro, name = '', bpm = BPM_RANGE.d
     const signatureSkin=document.createElement('tl-select');signatureSkin.append(signature);
     const tempo = element('div', {className: 'project-bpm-field'});
     tempo.append(bpmInput, element('strong', {textContent: 'BPM'}));
-    const [tempoLabel] = field('Tempo · quarter-note BPM', bpmInput);
-    form.append(element('p', {textContent: intro}), ...field('Project name', nameInput), tempoLabel, tempo, element('label',{htmlFor:signature.id,textContent:'Time signature'}),signatureSkin,
-      formActions(dialog, confirmLabel));
+    // Tempo and time signature share one row.
+    const tempoColumn = element('div', {className: 'project-meter-column'});
+    tempoColumn.append(element('label', {htmlFor: bpmInput.id, textContent: 'Tempo'}), tempo);
+    const signatureColumn = element('div', {className: 'project-meter-column'});
+    signatureColumn.append(element('label', {htmlFor: signature.id, textContent: 'Time signature'}), signatureSkin);
+    const meterRow = element('div', {className: 'project-meter-row'});
+    meterRow.append(tempoColumn, signatureColumn);
+    const error = element('p', {className: 'share-error', role: 'alert', hidden: true});
+    const actions = formActions(dialog, confirmLabel);
+    form.append(element('p', {textContent: intro}), ...field('Project name', nameInput), meterRow, error, actions);
     body.append(form);
-    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' && nameInput.value.trim()
-      ? {name: nameInput.value.trim(), bpm: clampBpm(bpmInput.value), timeSignature:signature.value} : null), {once: true});
+    const values = () => ({name: nameInput.value.trim(), bpm: clampBpm(bpmInput.value), timeSignature: signature.value});
+    if (onSubmit) form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!nameInput.value.trim()) { nameInput.focus(); return; }
+      const submit = actions.querySelector('[type="submit"]');
+      error.hidden = true; submit.disabled = true;
+      try { await onSubmit(values()); dialog.close('ok'); }
+      catch (failure) { error.textContent = `Not saved: ${failure.message}`; error.hidden = false; }
+      finally { submit.disabled = false; }
+    });
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' && nameInput.value.trim() ? values() : null), {once: true});
     dialog.showModal();
     nameInput.select();
   });

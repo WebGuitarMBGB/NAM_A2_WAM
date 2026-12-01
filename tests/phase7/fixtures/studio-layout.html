@@ -37,6 +37,6 @@ for(const track of tracks.filter(t=>t.audio))timeline.setWave(track.id,{peaks:Fl
 timeline.showLoop({enabled:true,start:10,end:30});
 const project={id:1,owned:true,name:'Layout qualification',bpm:120,timeSignature:'4/4',tracks};
 $('projectTimelineTempo').textContent='120 BPM · 4/4';
-$('projectTimelineTempo').onclick=()=>ProjectsWorkspace.prototype.editProjectDialog.call({owned:true,project,destroy(){},edit(values){Object.assign(project,values);$('projectTimelineTempo').textContent=`${project.bpm} BPM · ${project.timeSignature}`;timeline.setLength(timelineLength(60,project.bpm,16,project.timeSignature));}});
+$('projectTimelineTempo').onclick=()=>ProjectsWorkspace.prototype.editProjectDialog.call({owned:true,project,destroy(){},async applyProjectSettings(values){Object.assign(project,values);$('projectTimelineTempo').textContent=`${project.bpm} BPM · ${project.timeSignature}`;timeline.setLength(timelineLength(60,project.bpm,16,project.timeSignature));}});
 const report=document.createElement('output');report.id='layoutReport';report.style.cssText='position:fixed;bottom:0;right:0;z-index:9;background:var(--tl-surface-1);color:var(--tl-text);font-size:10px;padding:3px 8px';report.textContent='READY · '+count+' tracks · no audio or account writes';document.body.append(report);
 </script></body></html>

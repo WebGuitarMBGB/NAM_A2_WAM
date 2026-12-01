@@ -30,6 +30,11 @@
   background: var(--tl-surface-4); border-bottom: 1px solid var(--tl-border-subtle); }
 .tl-modal-titles { flex: 1; min-width: 0; }
 .tl-modal-titleline { display: flex; align-items: center; justify-content: space-between; gap: var(--tl-space-4); }
+/* The close button sits at a fixed place, the header's top-right corner, whatever the eyebrow and title; the title
+   line keeps room for it. */
+.tl-modal-header { position: relative; }
+.tl-modal-titleline:has(> tl-icon-button:last-child) { padding-right: 32px; }
+.tl-modal-titleline > tl-icon-button:last-child { position: absolute; top: 8px; right: 8px; }
 .tl-modal-header .tl-eyebrow { margin-bottom: 5px; }
 .tl-modal-header .tl-eyebrow:empty { display: none; }
 .tl-modal-title, .tl-modal h2, .tl-modal h3 { margin: 0; color: var(--tl-text); font-size: var(--tl-fs-lg); font-weight: 600; letter-spacing: var(--tl-tracking-title); }

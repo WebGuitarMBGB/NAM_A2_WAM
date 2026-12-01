@@ -174,3 +174,20 @@ test('undoing a fader preserves the selected track and separation settings', asy
   assert.equal(w.separation.modelId,'chosen-model');
   assert.equal(w.separation.savedTracks[1].volume,70);
 });
+
+test('Edit project Apply saves name, tempo and time signature at once, outside Undo, keeping other edits unsaved', async () => {
+  const w = workspace(); const calls = [];
+  w.player = {loop: {enabled: true, start: 2, end: 6}, setLoop(value) { this.loop = {...this.loop, ...value}; }};
+  w.api = {updateProject: async (id, attributes) => { calls.push([id, attributes]); return {id, ...attributes}; }};
+  w.updateTrack(1, {volume: 60});
+  await w.applyProjectSettings({name: 'New jam', bpm: 60, timeSignature: '3/4'});
+  assert.deepEqual(calls, [[7, {name: 'New jam', bpm: 60, bpmSource: 'user', timeSignature: '3/4'}]]);
+  for (const target of [w.project, w.saved]) assert.deepEqual([target.name, target.bpm, target.timeSignature], ['New jam', 60, '3/4']);
+  assert.equal(w.saved.tracks[0].volume, 80, 'the unsaved volume edit is not saved along');
+  assert.equal(w.history.undoLabel, 'Volume Guitar', 'Apply is not an undo step');
+  // Same bars at half the tempo, 3/4: the loop keeps its place in the song.
+  assert.ok(w.player.loop.end > 6);
+  w.api.updateProject = async () => { throw Error('offline'); };
+  await assert.rejects(w.applyProjectSettings({name: 'Other', bpm: 90, timeSignature: '4/4'}), /offline/);
+  assert.equal(w.project.name, 'New jam'); assert.equal(w.saved.name, 'New jam');
+});

@@ -26,17 +26,19 @@ class ProjectsTest < ApplicationSystemTestCase
     find("#projectEdit").click
     within("dialog[open]") do
       fill_in "Project name", with: "Later night"
+      fill_in "Tempo", with: "90"
+      select "3/4", from: "Time signature"
       click_on "Apply"
     end
-    assert_selector "#projectSaveState", text: /\AUnsaved changes\z/i
-    assert_equal "Late night", Project.last.name
-
-    click_on "Save project"
-    assert_no_selector "#projectSaveState", visible: :visible # saved: no badge
-    assert_equal [ "Later night", 84 ], Project.last.values_at(:name, :bpm)
+    # Apply saves at once: no Save project step, no unsaved badge.
+    assert_no_selector "dialog[open]"
+    assert_selector "#projectTitle", text: "Later night"
+    assert_selector "#projectTimelineTempo", text: "90 BPM · 3/4"
+    assert_no_selector "#projectSaveState", visible: :visible
+    assert_equal [ "Later night", 90, "3/4" ], Project.last.values_at(:name, :bpm, :time_signature)
 
     switch_to_projects # a second click: the project list
-    assert_selector "#studioHome tr", text: /Later night\s+You.*\s0\s+84/
+    assert_selector "#studioHome tr", text: /Later night\s+You.*\s0\s+90/
   end
 
   test "imports an audio file as a new project" do

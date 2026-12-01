@@ -467,6 +467,8 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .project-dialog .project-bpm-field input { max-width: 110px; }
 .project-dialog .project-bpm-field strong { color: var(--tl-text-muted); font: 500 var(--tl-fs-xs) var(--tl-font-mono); }
 .project-dialog tl-select { display: flex; }
+.project-dialog .project-meter-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--tl-space-4); align-items: end; }
+.project-dialog .project-meter-column { display: grid; gap: var(--tl-space-2); min-width: 0; }
 .share-add-row { display: flex; gap: var(--tl-space-2); }
 .share-add-row input { flex: 1; min-width: 0; }
 .share-error { color: var(--tl-danger) !important; font-size: var(--tl-fs-sm) !important; }
