@@ -13,6 +13,7 @@ import './components/tl-segmented.js';
 import './components/tl-toast.js';
 import './components/tl-module.js';
 import './components/tl-menu.js';
+import './components/tl-help.js';
 
 import {installLightDismiss} from './light-dismiss.js';
 installLightDismiss();

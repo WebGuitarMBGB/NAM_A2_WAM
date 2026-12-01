@@ -272,7 +272,7 @@ class ProjectsTest < ApplicationSystemTestCase
     within("dialog[open]") do
       find("tl-icon-button[aria-label^='Stop sharing with']").click
       assert_text "Only you can open this project."
-      click_on "Done"
+      find("[aria-label='Close']").click
     end
     assert_empty projects(:alice_song).shared_with.reload
   end

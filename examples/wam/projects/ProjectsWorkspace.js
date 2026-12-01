@@ -1001,13 +1001,22 @@ export class ProjectsWorkspace extends EventTarget {
     const row = element('div', {className: 'share-add-row'});
     row.append(email, newRole.wrapper, submit);
     const error = element('p', {className: 'share-error', role: 'alert', hidden: true});
-    form.append(element('label', {htmlFor: email.id, textContent: 'Email'}), row,
-      element('p', {className: 'host-help', textContent: 'No account yet? They get an invitation and join once they sign in with this email.'}), error);
+    // The roles are explained in a tooltip next to the label, not in the dialog body.
+    const roles = document.createElement('tl-help');
+    roles.setAttribute('label', 'About roles');
+    const roleList = element('ul', {className: 'share-roles'});
+    roleList.append(...SHARE_ROLES.map(({label, help}) => {
+      const item = element('li');
+      item.append(element('strong', {textContent: label}), ` · ${help}`);
+      return item;
+    }));
+    roles.append(roleList);
+    const labelRow = element('div', {className: 'share-label-row'});
+    labelRow.append(element('label', {htmlFor: email.id, textContent: 'Email'}), roles);
+    form.append(labelRow, row, error);
     const heading = element('h3', {className: 'share-list-title'});
     const list = element('ul', {className: 'share-list'});
     const empty = element('p', {className: 'host-help', textContent: 'Only you can open this project.'});
-    const done = button('Done', {value: 'done'});
-    done.onclick = () => dialog.close();
     const changed = () => {
       this.replaceSummary(project);
       this.renderHeader();
@@ -1112,16 +1121,9 @@ export class ProjectsWorkspace extends EventTarget {
       } finally { visibility.disabled = false; }
     };
     const visibilityField = element('div', {className: 'share-visibility'});
-    visibilityField.append(element('label', {htmlFor: visibility.id, textContent: 'Who sees the tracks contributors add'}), visibilitySkin,
-      element('p', {className: 'host-help', textContent: 'Only me and editors suits a class: each student hears your tracks and their own.'}));
-    const roles = element('ul', {className: 'share-roles host-help'});
-    roles.append(...SHARE_ROLES.map(({label, help}) => {
-      const item = element('li');
-      item.append(element('strong', {textContent: label}), ` · ${help}`);
-      return item;
-    }));
+    visibilityField.append(element('label', {htmlFor: visibility.id, textContent: 'Who sees the tracks contributors add'}), visibilitySkin);
     body.append(element('p', {textContent: 'People you share with open this project with a role. Only you change its name, tempo and sharing.'}),
-      roles, form, heading, list, empty, visibilityField, actionsRow(done));
+      form, heading, list, empty, visibilityField);
     renderList();
     dialog.showModal();
     email.focus();
