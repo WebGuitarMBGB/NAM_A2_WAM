@@ -11,6 +11,7 @@ import {
 } from './TabStemAudio.js';
 import {buildGridSyncProposal, TabBeatThisAdapter, TabGridClickPreview} from './TabBeatGrid.js';
 import {extractPlayedBars, extractScoreBarFeatures} from './TabScoreFeatures.js';
+import {diagnoseAlignmentWarnings} from './TabAlignDtw.js';
 import {TabAlignWorkerClient} from './TabAlignWorkerClient.js';
 import {deserializeAlignmentMap, serializeAlignmentMap} from './TabAlignSerialization.js';
 
@@ -249,6 +250,20 @@ export class TabAlignPanel {
     );
 
     this.errorBanner = el('div', {className: 'tab-align-error', id: 'tabAlignError', role: 'alert', hidden: true});
+    this.warningListEl = el('div', {className: 'tab-align-warning-list'});
+    const dismissWarningBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-warning-close',
+      ariaLabel: 'Fermer l’avertissement',
+      title: 'Fermer',
+    }, '×');
+    dismissWarningBtn.onclick = () => { this.warningBanner.hidden = true; };
+    this.warningBanner = el('div', {
+      className: 'tab-align-warning',
+      id: 'tabAlignWarning',
+      role: 'status',
+      hidden: true,
+    }, this.warningListEl, dismissWarningBtn);
 
     this.tracksListEl = el('div', {className: 'tab-align-tracks', id: 'tabAlignTracks', role: 'group', ariaLabel: 'Pistes Guitar Pro'});
 
@@ -305,6 +320,7 @@ export class TabAlignPanel {
       header,
       this.liveProgressStrip,
       this.errorBanner,
+      this.warningBanner,
       this.toolbarEl,
       this.alignDrawer,
       this.scoreViewportEl,
@@ -822,6 +838,7 @@ export class TabAlignPanel {
       bassTrackIndex: gpBass?.index ?? null,
       drumsTrackIndex: gpDrums?.index ?? null,
     });
+    this.lastScoreFeat = scoreFeat;
     if (!scoreFeat.hasBass && !scoreFeat.hasDrums && !scoreFeat.hasHarmony) {
       this.beatStatusEl.classList.add('is-error');
       this.beatStatusEl.textContent = 'La partition ne contient aucune piste exploitable pour le DTW.';
@@ -937,6 +954,40 @@ export class TabAlignPanel {
     this.beatStatusEl.classList.remove('is-error');
     const ms = Math.round(this.dtwResult.timing?.totalMs ?? 0);
     this.beatStatusEl.textContent = `Alignement appliqué (${cand.syncPoints.length} points temps/mesures, ${ms} ms).`;
+
+    const scoreDurSec = (this.playedBars ?? []).reduce((acc, b) => acc + (b.expectedDurationSec || 0), 0);
+    const audioDurSec = Math.max(
+      this.player?.duration ?? 0,
+      this.beatGridProposal?.rangeEndSec ?? 0,
+    );
+    const warnings = diagnoseAlignmentWarnings({
+      candidate: cand,
+      dtwResult: this.dtwResult,
+      audioDurationSec: audioDurSec,
+      scoreDurationSec: scoreDurSec,
+      rangeStartSec: this.beatGridProposal?.rangeStartSec ?? 0,
+      scoreHasBass: this.lastScoreFeat?.hasBass ?? true,
+      scoreHasDrums: this.lastScoreFeat?.hasDrums ?? true,
+    });
+    this.renderAlignmentWarnings(warnings);
+  }
+
+  renderAlignmentWarnings(warnings = []) {
+    if (!this.warningBanner || !this.warningListEl) return;
+    if (!warnings.length) {
+      this.warningBanner.hidden = true;
+      this.warningListEl.replaceChildren();
+      return;
+    }
+    const hasSevere = warnings.some((w) => w.severity === 'warning');
+    this.warningBanner.classList.toggle('is-severe', hasSevere);
+    this.warningBanner.classList.toggle('is-info', !hasSevere);
+    this.warningListEl.replaceChildren(
+      ...warnings.map((w) => el('p', {className: `tab-align-warning-item is-${w.severity}`},
+        `${w.severity === 'warning' ? '⚠ ' : 'ℹ '}${w.message}`,
+      )),
+    );
+    this.warningBanner.hidden = false;
   }
 
   exportAlignmentJson() {

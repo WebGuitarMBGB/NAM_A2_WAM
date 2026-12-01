@@ -617,3 +617,87 @@ export function alignWithAutoBeatPhase({
     _flags: bestRun.flags,
   };
 }
+
+function formatMinSec(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// Heuristic diagnostic warnings for users when a GP tab and audio recording appear mismatched
+// (wrong song, different edition/duration, missing rhythm tracks, tuning offset, or low confidence).
+export function diagnoseAlignmentWarnings({
+  candidate = null,
+  dtwResult = null,
+  audioDurationSec = 0,
+  scoreDurationSec = 0,
+  rangeStartSec = 0,
+  scoreHasBass = true,
+  scoreHasDrums = true,
+} = {}) {
+  const warnings = [];
+  if (!candidate) return warnings;
+
+  const quality = Number(candidate.quality) || 0;
+  const pct = Math.round(quality * 100);
+  const barCount = candidate.barQuality?.length || 0;
+  const lowConfRatio = barCount > 0 ? (candidate.lowConfidenceCount || 0) / barCount : 0;
+  const fullSong = Number(rangeStartSec) < 1.0;
+
+  if (quality < 0.52 || lowConfRatio > 0.48) {
+    warnings.push({
+      code: 'low-match',
+      severity: 'warning',
+      message: `Attention : cette tablature ne semble pas bien correspondre à cet audio (qualité ${pct} %). Il s'agit peut-être d'une autre version, d'un autre morceau ou d'une transcription incomplète.`,
+    });
+  }
+
+  if (fullSong && audioDurationSec >= 30 && scoreDurationSec >= 30) {
+    const relDiff = Math.abs(scoreDurationSec - audioDurationSec) / Math.max(scoreDurationSec, audioDurationSec);
+    if (relDiff > 0.20) {
+      warnings.push({
+        code: 'duration-mismatch',
+        severity: quality < 0.62 ? 'warning' : 'info',
+        message: `Durée différente entre l'audio (${formatMinSec(audioDurationSec)}) et la tablature (${formatMinSec(scoreDurationSec)}) : il s'agit probablement d'une autre édition (clip, version album ou live).`,
+      });
+    }
+  }
+
+  const firstSec = (candidate.syncPoints?.[0]?.millisecondOffset ?? 0) / 1000;
+  if (fullSong && candidate.startBar >= 4) {
+    const introHint = firstSec >= 3.0 ? ` après ${formatMinSec(firstSec)} d'intro audio/vidéo` : '';
+    warnings.push({
+      code: 'late-start-bar',
+      severity: quality < 0.62 ? 'warning' : 'info',
+      message: `L'audio semble démarrer à la mesure ${candidate.startBar} de la tablature${introHint} (intro coupée ou différente de la partition).`,
+    });
+  }
+
+  const semiShift = Number(dtwResult?.detectedSemitoneShift) || 0;
+  if (semiShift !== 0) {
+    const sign = semiShift > 0 ? '+' : '';
+    const unit = Math.abs(semiShift) > 1 ? 'demi-tons' : 'demi-ton';
+    warnings.push({
+      code: 'tuning-mismatch',
+      severity: 'info',
+      message: `Accordage décalé détecté (${sign}${semiShift} ${unit}) : la tablature et l'audio ne sont pas dans la même tonalité (ex. accordage Eb vs standard), compensé automatiquement.`,
+    });
+  }
+
+  if (!scoreHasBass && !scoreHasDrums) {
+    warnings.push({
+      code: 'no-rhythm-section',
+      severity: 'info',
+      message: 'Cette tablature ne contient ni piste basse ni piste batterie : l’alignement repose uniquement sur l’harmonie guitare/autres et peut être moins précis.',
+    });
+  }
+
+  if (dtwResult?.ambiguous && quality < 0.72) {
+    warnings.push({
+      code: 'ambiguous-groove',
+      severity: 'warning',
+      message: 'Plusieurs calages possibles sur ce groove répétitif : vérifiez le début ou testez une autre proposition dans Options.',
+    });
+  }
+
+  return warnings;
+}

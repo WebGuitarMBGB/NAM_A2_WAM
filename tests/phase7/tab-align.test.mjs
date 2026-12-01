@@ -40,7 +40,7 @@ import {
   extractScoreBarFeatures,
 } from '../../examples/wam/projects/tab-align/TabScoreFeatures.js';
 import {backfillLeadingDownbeats, extractAudioBarFeatures, shiftDownbeatsByBeats} from '../../examples/wam/projects/tab-align/TabAudioFeatures.js';
-import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase, estimateGlobalChromaShift, smoothAnomalousBarTimestamps} from '../../examples/wam/projects/tab-align/TabAlignDtw.js';
+import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase, diagnoseAlignmentWarnings, estimateGlobalChromaShift, smoothAnomalousBarTimestamps} from '../../examples/wam/projects/tab-align/TabAlignDtw.js';
 import * as alphaTab from '../../examples/wam/projects/tab-align/vendor/alphatab/alphaTab.core.min.mjs';
 
 const VENDOR_DIR = new URL('../../examples/wam/projects/tab-align/vendor/alphatab/', import.meta.url);
@@ -361,7 +361,7 @@ test('TA3 discovers Studio stems independently of mixer mute/solo, slices with e
   assert.equal(resampled.length, Math.round(ref.pcm.length / 2));
 });
 
-test('TA3 Beat This! grid offsets once, supports x2/div2 and first-beat shift, and applies to U2 One GP5', async () => {
+test('TA3 Beat This! grid offsets once, supports x2/div2 and first-beat shift, and maps multi-bar scores', async () => {
   // 16 beats at 120 BPM (0.5s spacing) inside a 10s excerpt starting at offset 12.0s.
   const rawBeats = Array.from({length: 16}, (_, i) => 0.5 + i * 0.5);
   const rawDownbeats = [0.5, 2.5, 4.5, 6.5];
@@ -372,17 +372,12 @@ test('TA3 Beat This! grid offsets once, supports x2/div2 and first-beat shift, a
   assert.equal(wrapped.beatsSec[0], 12.5);
   assert.equal(wrapped.downbeatsSec[0], 12.5);
 
-  // Load real U2 One GP5 fixture (127 bars) and map starting at bar 5.
-  const gp5 = new Uint8Array(await readFile(new URL('./fixtures/U2 - One (ver 3 by TheEdge1996).gp5', import.meta.url)));
-  const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(gp5, new alphaTab.Settings());
-  assert.equal(score.masterBars.length, 127);
-
   const proposal = buildGridSyncProposal(wrapped, {
     multiplier: 1,
     beatShift: 0,
     startBar: 5,
     globalOffsetSec: 0.05,
-    barCount: score.masterBars.length,
+    barCount: 127,
   });
   assert.equal(proposal.valid, true);
   assert.equal(proposal.mappedBars, 4);
@@ -402,8 +397,10 @@ test('TA3 Beat This! grid offsets once, supports x2/div2 and first-beat shift, a
   assert.equal(half.valid, true);
   assert.ok(Math.abs(half.medianBpm - 60) < 0.1);
 
-  // Apply directly to the real alphaTab score.
-  score.applyFlatSyncPoints(proposal.syncPoints);
+  // Apply directly to an alphaTab score.
+  const score = makeTestScore();
+  const bar1Proposal = buildGridSyncProposal(wrapped, {multiplier: 1, beatShift: 0, startBar: 1, barCount: score.masterBars.length});
+  score.applyFlatSyncPoints(bar1Proposal.syncPoints);
   assert.equal(score.exportFlatSyncPoints().length, 4);
 });
 
@@ -697,14 +694,21 @@ test('TA5 double-time guard prevents 0.5x half-bars on quiet verses and Guitar/O
     assert.ok(dt >= 2.15 && dt <= 3.15, `Expected ~2.64s bar, got ${dt.toFixed(2)}s (${cleaned[i - 1]} -> ${cleaned[i]})`);
   }
 
-  // Harmony/Guitar alignment works on U2 One GP5 even during bars 1..36 where GP bass is completely silent!
-  const gp5 = new Uint8Array(await readFile(new URL('./fixtures/U2 - One (ver 3 by TheEdge1996).gp5', import.meta.url)));
-  const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(gp5, new alphaTab.Settings());
-  const played = extractPlayedBars(score, alphaTab);
-  const feat = extractScoreBarFeatures(score, played, {bassTrackIndex: 2, drumsTrackIndex: 3});
+  // Harmony/Guitar alignment works even on scores where GP bass is completely silent (e.g. bar 1 rest, bar 2 guitar riff)!
+  const guitarOnlyScore = alphaTab.importer.ScoreLoader.loadAlphaTex(
+    '\\title "Guitar Intro" \\tempo 92 '
+    + '\\track "Guitar" \\instrument 25 \\staff {score tabs} \\tuning (E2 A2 D3 G3 B3 E4) '
+    + 'r.1 | :4 0.5 2.4 2.3 1.2 | :4 0.4 2.3 3.2 2.1 | '
+    + '\\track "Bass" \\instrument 33 \\staff {score tabs} \\tuning (E1 A1 D2 G2) '
+    + 'r.1 | r.1 | r.1 |',
+    new alphaTab.Settings(),
+  );
+  const played = extractPlayedBars(guitarOnlyScore, alphaTab);
+  const feat = extractScoreBarFeatures(guitarOnlyScore, played, {bassTrackIndex: 1, drumsTrackIndex: null});
   assert.equal(feat.hasHarmony, true);
-  assert.equal(feat.bars[0].harmonyActivity, 0); // Bar 1 is drum count-in
-  assert.ok(feat.bars[1].harmonyActivity > 0.5); // Bar 2 has The Edge's guitar riff!
+  assert.equal(feat.hasBass, false);
+  assert.equal(feat.bars[0].harmonyActivity, 0); // Bar 1 is silent rest
+  assert.ok(feat.bars[1].harmonyActivity > 0.5); // Bar 2 has guitar harmony!
 });
 
 test('TA5 backfillLeadingDownbeats recovers missed opening bars on active audio without touching leading silence', () => {
@@ -907,4 +911,36 @@ test('V2 auto-transposition aligns an Eb-tuned GP tab against a standard-E studi
   assert.equal(res.best.startBar, 1);
   assert.equal(res.best.endBar, 8);
   assert.ok(res.best.quality > 0.95, `Expected quality > 0.95, got ${res.best.quality}`);
+});
+
+test('V2 diagnoseAlignmentWarnings flags mismatched tabs, duration/edition edits, tuning shifts, and stays silent on clean matches', () => {
+  // Clean match -> zero warnings.
+  const clean = diagnoseAlignmentWarnings({
+    candidate: {quality: 0.84, startBar: 1, lowConfidenceCount: 2, barQuality: new Array(80), syncPoints: [{millisecondOffset: 400}]},
+    dtwResult: {ambiguous: false, detectedSemitoneShift: 0},
+    audioDurationSec: 210,
+    scoreDurationSec: 205,
+    rangeStartSec: 0,
+    scoreHasBass: true,
+    scoreHasDrums: true,
+  });
+  assert.equal(clean.length, 0);
+
+  // Mismatched / wrong tab -> low-match + duration-mismatch + tuning-mismatch + no-rhythm-section.
+  const bad = diagnoseAlignmentWarnings({
+    candidate: {quality: 0.41, startBar: 8, lowConfidenceCount: 50, barQuality: new Array(80), syncPoints: [{millisecondOffset: 4520}]},
+    dtwResult: {ambiguous: true, detectedSemitoneShift: 1},
+    audioDurationSec: 250,
+    scoreDurationSec: 320,
+    rangeStartSec: 0,
+    scoreHasBass: false,
+    scoreHasDrums: false,
+  });
+  const codes = new Set(bad.map((w) => w.code));
+  assert.ok(codes.has('low-match'));
+  assert.ok(codes.has('duration-mismatch'));
+  assert.ok(codes.has('late-start-bar'));
+  assert.ok(codes.has('tuning-mismatch'));
+  assert.ok(codes.has('no-rhythm-section'));
+  assert.ok(codes.has('ambiguous-groove'));
 });

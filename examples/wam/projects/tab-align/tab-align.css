@@ -452,3 +452,49 @@
 .tab-align-surface .at-selection div {
   background: rgba(64, 130, 240, 0.16);
 }
+
+.tab-align-warning {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  font-size: 12px;
+  line-height: 1.35;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+}
+
+.tab-align-warning.is-info {
+  border-bottom-color: rgba(56, 189, 248, 0.3);
+  background: rgba(56, 189, 248, 0.10);
+  color: #bae6fd;
+}
+
+.tab-align-warning-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tab-align-warning-item {
+  margin: 0;
+}
+
+.tab-align-warning-close {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.75;
+  padding: 0 4px;
+}
+
+.tab-align-warning-close:hover {
+  opacity: 1;
+}
