@@ -12,16 +12,19 @@ export function createModal({title, eyebrow = '', className = '', wide = false, 
   dialog.setAttribute('aria-labelledby', `${id}-title`);
   const header = document.createElement('header');
   header.className = 'tl-modal-header';
-  const titles = document.createElement('div');
+  // The close button shares the title's line, centred on it; the eyebrow sits above both.
+  const titles = Object.assign(document.createElement('div'), {className: 'tl-modal-titles'});
   const kicker = Object.assign(document.createElement('p'), {className: 'tl-eyebrow', textContent: eyebrow});
+  const line = Object.assign(document.createElement('div'), {className: 'tl-modal-titleline'});
   const heading = Object.assign(document.createElement('h2'), {id: `${id}-title`, className: 'tl-modal-title', textContent: title});
-  titles.append(kicker, heading);
   const close = document.createElement('tl-icon-button');
   close.setAttribute('icon', 'close');
   close.setAttribute('variant', 'ghost');
   close.setAttribute('aria-label', 'Close');
   close.onclick = () => dialog.close('cancel');
-  header.append(titles, close);
+  line.append(heading, close);
+  titles.append(kicker, line);
+  header.append(titles);
   const body = Object.assign(document.createElement('div'), {className: 'tl-modal-body'});
   dialog.append(header, body);
   document.body.append(dialog);
