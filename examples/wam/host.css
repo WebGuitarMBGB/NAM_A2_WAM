@@ -263,6 +263,9 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
   }
   .rack-stage:has(backing-track-player[view="track"]) { flex: 1 0 auto; }
   .play-along-card > backing-track-player[view="track"] { min-height: 0; overflow: visible; }
+  /* Track view: the card fits its content (transport, waveform, mix tools) instead of stretching
+     to the rack; the rack stays anchored at the bottom. The library view still takes the height. */
+  :is(.play-along-section, .play-along-card):has(backing-track-player[view="track"]) { flex: 0 0 auto; }
   .rack-dock { max-height: min(var(--rack-dock-fit, 70dvh), 70dvh); overflow: auto; scrollbar-width: thin; box-shadow: 0 -12px 28px rgba(0, 0, 0, .22); }
   /* Sticky over the scrolled chains: it keeps the dock's opaque surface. */
   .rack-dock > .rack-header { position: sticky; top: 0; z-index: 4; }
