@@ -39,8 +39,8 @@ import {
   extractPlayedBars,
   extractScoreBarFeatures,
 } from '../../examples/wam/projects/tab-align/TabScoreFeatures.js';
-import {backfillLeadingDownbeats, extractAudioBarFeatures} from '../../examples/wam/projects/tab-align/TabAudioFeatures.js';
-import {alignBarsSubsequenceDtw, smoothAnomalousBarTimestamps} from '../../examples/wam/projects/tab-align/TabAlignDtw.js';
+import {backfillLeadingDownbeats, extractAudioBarFeatures, shiftDownbeatsByBeats} from '../../examples/wam/projects/tab-align/TabAudioFeatures.js';
+import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase, smoothAnomalousBarTimestamps} from '../../examples/wam/projects/tab-align/TabAlignDtw.js';
 import * as alphaTab from '../../examples/wam/projects/tab-align/vendor/alphatab/alphaTab.core.min.mjs';
 
 const VENDOR_DIR = new URL('../../examples/wam/projects/tab-align/vendor/alphatab/', import.meta.url);
@@ -735,4 +735,129 @@ test('TA5 backfillLeadingDownbeats recovers missed opening bars on active audio 
     offsetSec: 0,
   });
   assert.deepEqual(untouched, missYouDownbeats);
+});
+
+test('V2 auto beat-phase selection recovers from a 2-beat Beat This! downbeat inversion', () => {
+  const sr = 11025;
+  const barDur = 2.0; // 120 BPM, 4/4 (0.5s/beat)
+  const freqs = [41.203, 48.999, 55.0, 65.406, 41.203, 48.999, 55.0, 65.406]; // E1 G1 A1 C2 x2
+  const pcs = [4, 7, 9, 0, 4, 7, 9, 0];
+  const pcm = new Float32Array(Math.ceil((freqs.length * barDur + 2.0) * sr));
+  for (let b = 0; b < freqs.length; b++) {
+    const start = Math.floor((1.0 + b * barDur) * sr);
+    const len = Math.floor(barDur * sr);
+    for (let i = 0; i < len && start + i < pcm.length; i++) {
+      const t = i / sr;
+      const env = Math.exp(-t * 2.5);
+      pcm[start + i] = 0.6 * env * Math.sin(2 * Math.PI * freqs[b] * t);
+    }
+  }
+  // True downbeats are at 1.0, 3.0, 5.0, ..., 15.0. Simulate Beat This! inverted by -2 beats (0.0, 2.0, 4.0, ...).
+  const beatsSec = [];
+  for (let t = 0.0; t <= 17.0; t += 0.5) beatsSec.push(Number(t.toFixed(2)));
+  const invertedDownbeats = [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0];
+
+  const scoreBars = pcs.map((pc, idx) => {
+    const chroma = new Array(12).fill(0);
+    chroma[pc] = 1;
+    return {
+      playIndex: idx,
+      barIndex: idx,
+      barOccurence: 0,
+      timeSignatureNumerator: 4,
+      expectedDurationSec: barDur,
+      relDuration: 1,
+      bassChroma: chroma,
+      bassOnsets: [1, 0, 0, 0],
+      bassActivity: 1,
+      drumKick: [0, 0, 0, 0],
+      drumSnare: [0, 0, 0, 0],
+      drumHat: [0, 0, 0, 0],
+      drumOnsets: [0, 0, 0, 0],
+      drumActivity: 0,
+      harmonyChroma: new Array(12).fill(0),
+      harmonyOnsets: [0, 0, 0, 0],
+      harmonyActivity: 0,
+    };
+  });
+
+  const run = alignWithAutoBeatPhase({
+    downbeatsSec: invertedDownbeats,
+    beatsSec,
+    beatsPerBar: 4,
+    shiftDownbeats: shiftDownbeatsByBeats,
+    extractAudioBars: (dbs) => extractAudioBarFeatures({
+      bassPcm: pcm,
+      sampleRate: sr,
+      downbeatsSec: dbs,
+      offsetSec: 0,
+    }),
+    scoreBars,
+    dtwOptions: {scoreHasBass: true, scoreHasDrums: false, scoreHasHarmony: false},
+  });
+
+  assert.equal(run.valid, true);
+  assert.equal(run.selectedBeatShift, 2);
+  assert.equal(run.best.startBar, 1);
+  assert.ok(Math.abs(run.syncPoints[0].millisecondOffset - 1000) <= 50, `Expected ~1000ms, got ${run.syncPoints[0].millisecondOffset}`);
+});
+
+test('V2 forward Jump-DTW bridges an 8-bar mid-song radio edit cut while staying strictly monotonic', () => {
+  const makeBar = (idx, pc, startSec = null) => {
+    const chroma = new Array(12).fill(0);
+    chroma[pc] = 1;
+    return {
+      index: idx,
+      playIndex: idx,
+      barIndex: idx,
+      barOccurence: 0,
+      startSec: startSec ?? idx * 2.0,
+      endSec: (startSec ?? idx * 2.0) + 2.0,
+      expectedDurationSec: 2.0,
+      relDuration: 1,
+      timeSignatureNumerator: 4,
+      bassChroma: chroma,
+      bassOnsets: [1, 0, 0, 0],
+      bassActivity: 1,
+      drumKick: [1, 0, 0, 0],
+      drumSnare: [0, 0, 1, 0],
+      drumHat: [0.5, 0.5, 0.5, 0.5],
+      drumOnsets: [0.5, 0.5, 0.5, 0.5],
+      drumActivity: 1,
+      harmonyChroma: chroma,
+      harmonyOnsets: [1, 0, 0, 0],
+      harmonyActivity: 1,
+    };
+  };
+
+  // 24-bar score: section A (bars 1-8, E/G), section B (bars 9-16, C#/F# - cut in radio edit!), section C (bars 17-24, A/D).
+  const scorePcs = [
+    4, 7, 4, 7, 4, 7, 4, 7,
+    1, 6, 1, 6, 1, 6, 1, 6,
+    9, 2, 9, 2, 9, 2, 9, 2,
+  ];
+  const scoreBars = scorePcs.map((pc, idx) => makeBar(idx, pc));
+  // Radio edit audio has only section A (8 bars) + section C (8 bars) = 16 audio bars!
+  const audioPcs = [...scorePcs.slice(0, 8), ...scorePcs.slice(16, 24)];
+  const audioBars = audioPcs.map((pc, idx) => makeBar(idx, pc, idx * 2.0));
+
+  const res = alignBarsSubsequenceDtw(audioBars, scoreBars, {
+    useBass: true,
+    useDrums: true,
+    useHarmony: true,
+    enableJumps: true,
+    jumpPenalty: 2.6,
+  });
+
+  assert.equal(res.valid, true);
+  assert.equal(res.best.startBar, 1);
+  assert.equal(res.best.endBar, 24);
+  assert.equal(res.jumps.length, 1);
+  assert.equal(res.jumps[0].fromBar, 8);
+  assert.equal(res.jumps[0].toBar, 17);
+  // Sync points must remain strictly monotonic in both barIndex and millisecondOffset.
+  for (let i = 1; i < res.syncPoints.length; i++) {
+    assert.ok(res.syncPoints[i].barIndex > res.syncPoints[i - 1].barIndex);
+    assert.ok(res.syncPoints[i].millisecondOffset > res.syncPoints[i - 1].millisecondOffset);
+  }
 });

@@ -375,6 +375,37 @@ export function backfillLeadingDownbeats(downbeatsSec, {
   return [...prepended, ...valid];
 }
 
+// Shift a sanitized downbeat sequence by `shift` beats along `beatsSec` (for automatic beat-phase selection
+// when Beat This! swaps beat 1 and beat 3 on syncopated grooves).
+export function shiftDownbeatsByBeats(beatsSec, downbeatsSec, shift) {
+  const s = Math.trunc(Number(shift) || 0);
+  if (s === 0 || !Array.isArray(beatsSec) || beatsSec.length < 2 || !Array.isArray(downbeatsSec) || !downbeatsSec.length) {
+    return Array.isArray(downbeatsSec) ? [...downbeatsSec] : [];
+  }
+  const nearestBeatIdx = (t) => {
+    let lo = 0;
+    let hi = beatsSec.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (beatsSec[mid] < t) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0 && Math.abs(beatsSec[lo - 1] - t) <= Math.abs(beatsSec[lo] - t)) return lo - 1;
+    return lo;
+  };
+
+  const shifted = [];
+  for (const t of downbeatsSec) {
+    const targetIdx = nearestBeatIdx(t) + s;
+    if (targetIdx < 0 || targetIdx >= beatsSec.length) continue;
+    const cand = beatsSec[targetIdx];
+    if (!shifted.length || cand > shifted[shifted.length - 1] + 0.15) {
+      shifted.push(cand);
+    }
+  }
+  return shifted;
+}
+
 export function extractAudioBarFeatures({
   bassPcm = null,
   drumsPcm = null,

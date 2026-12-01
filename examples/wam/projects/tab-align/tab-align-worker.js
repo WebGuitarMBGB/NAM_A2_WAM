@@ -1,11 +1,12 @@
-// TA4 Web Worker: runs audio bass/drum/harmony FFT feature extraction and coarse Subsequence DTW off the main thread.
-import {extractAudioBarFeatures} from './TabAudioFeatures.js?v=20261201';
-import {alignBarsSubsequenceDtw} from './TabAlignDtw.js?v=20261201';
+// TA4/V2 Web Worker: runs multi-stem FFT feature extraction, automatic beat-phase selection,
+// and forward Jump-DTW off the main thread.
+import {extractAudioBarFeatures, shiftDownbeatsByBeats} from './TabAudioFeatures.js?v=20261201v2';
+import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase} from './TabAlignDtw.js?v=20261201v2';
 
 let cachedAudioBars = null;
 let cachedScoreBars = null;
 let cachedBeatsSec = null;
-let cachedFlags = {useBass: true, useDrums: true};
+let cachedFlags = {useBass: true, useDrums: true, useHarmony: false};
 
 self.onmessage = ({data: req}) => {
   const {id, action} = req;
@@ -14,49 +15,58 @@ self.onmessage = ({data: req}) => {
     if (action === 'align-dtw') {
       const t0 = performance.now();
       send('progress', {state: 'audio-features'});
-      const audioFeat = extractAudioBarFeatures({
-        bassPcm: req.bassPcm ?? null,
-        drumsPcm: req.drumsPcm ?? null,
-        otherPcm: req.otherPcm ?? null,
-        sampleRate: req.sampleRate,
-        downbeatsSec: req.downbeatsSec,
-        offsetSec: req.offsetSec ?? 0,
-        substeps: req.substeps ?? 4,
-      });
-      const tFeat = performance.now();
 
-      const useBass = Boolean(req.scoreHasBass && audioFeat.hasBass);
-      const useDrums = Boolean(req.scoreHasDrums && audioFeat.hasDrums);
-      const useHarmony = Boolean(req.scoreHasHarmony && audioFeat.hasHarmony);
-      const anyFeature = useBass || useDrums || useHarmony;
+      const run = alignWithAutoBeatPhase({
+        downbeatsSec: req.downbeatsSec,
+        beatsSec: req.beatsSec ?? null,
+        beatsPerBar: req.beatsPerBar ?? 4,
+        shiftDownbeats: shiftDownbeatsByBeats,
+        extractAudioBars: (candidateDownbeats) => extractAudioBarFeatures({
+          bassPcm: req.bassPcm ?? null,
+          drumsPcm: req.drumsPcm ?? null,
+          otherPcm: req.otherPcm ?? null,
+          sampleRate: req.sampleRate,
+          downbeatsSec: candidateDownbeats,
+          offsetSec: req.offsetSec ?? 0,
+          substeps: req.substeps ?? 4,
+        }),
+        scoreBars: req.scoreBars,
+        enableAutoPhase: req.autoPhase !== false,
+        dtwOptions: {
+          scoreHasBass: Boolean(req.scoreHasBass),
+          scoreHasDrums: Boolean(req.scoreHasDrums),
+          scoreHasHarmony: Boolean(req.scoreHasHarmony),
+          preferEarlyStart: Boolean(req.preferEarlyStart),
+          enableJumps: req.enableJumps !== false,
+          lockedAnchor: req.lockedAnchor ?? null,
+          globalOffsetSec: req.globalOffsetSec ?? 0,
+        },
+      });
+      const tEnd = performance.now();
+
+      const audioFeat = run._audioFeat ?? {bars: []};
+      const flags = run._flags ?? {useBass: true, useDrums: true, useHarmony: false};
+      delete run._audioFeat;
+      delete run._flags;
+
       cachedAudioBars = audioFeat.bars;
       cachedScoreBars = req.scoreBars;
       cachedBeatsSec = req.beatsSec ?? null;
       cachedFlags = {
-        useBass: anyFeature ? useBass : true,
-        useDrums: anyFeature ? useDrums : true,
-        useHarmony,
+        ...flags,
         preferEarlyStart: Boolean(req.preferEarlyStart),
+        enableJumps: req.enableJumps !== false,
       };
-
-      send('progress', {state: 'dtw-align'});
-      const result = alignBarsSubsequenceDtw(cachedAudioBars, cachedScoreBars, {
-        ...cachedFlags,
-        lockedAnchor: req.lockedAnchor ?? null,
-        globalOffsetSec: req.globalOffsetSec ?? 0,
-        beatsSec: cachedBeatsSec,
-      });
-      const tEnd = performance.now();
 
       send('result', {
         result: {
-          ...result,
+          ...run,
           audioBarsCount: cachedAudioBars.length,
           scoreBarsCount: cachedScoreBars.length,
           usedBass: cachedFlags.useBass,
           usedDrums: cachedFlags.useDrums,
           usedHarmony: cachedFlags.useHarmony,
-          timing: {featuresMs: tFeat - t0, dtwMs: tEnd - tFeat, totalMs: tEnd - t0},
+          timing: {totalMs: tEnd - t0},
         },
       });
       return;
@@ -81,7 +91,8 @@ self.onmessage = ({data: req}) => {
           scoreBarsCount: cachedScoreBars.length,
           usedBass: cachedFlags.useBass,
           usedDrums: cachedFlags.useDrums,
-          timing: {featuresMs: 0, dtwMs: tEnd - t0, totalMs: tEnd - t0},
+          usedHarmony: cachedFlags.useHarmony,
+          timing: {totalMs: tEnd - t0},
         },
       });
       return;

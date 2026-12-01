@@ -71,8 +71,9 @@ export function barPairCost(audioBar, scoreBar, {
   return totalWeight > 0 ? cost / totalWeight : 0.5;
 }
 
-function backtrackPath(ptr, N, endJ) {
+function backtrackPath(ptr, N, endJ, jumpFrom = null) {
   const path = [];
+  const jumps = [];
   let i = N - 1;
   let j = endJ;
   const cols = ptr._cols;
@@ -83,10 +84,17 @@ function backtrackPath(ptr, N, endJ) {
     if (step === 1) { i -= 1; j -= 1; }      // (1, 1): 1 audio bar <-> 1 GP bar
     else if (step === 2) { i -= 2; j -= 1; } // (2, 1): 2 audio bars <-> 1 GP bar (extra audio downbeat)
     else if (step === 3) { i -= 1; j -= 2; } // (1, 2): 1 audio bar <-> 2 GP bars (missed audio downbeat)
-    else break;
+    else if (step === 4 && jumpFrom) {       // Forward structural jump (Jump-DTW)
+      const prevJ = jumpFrom[i * cols + j];
+      if (prevJ < 0) break;
+      jumps.push({fromAudioIdx: i - 1, toAudioIdx: i, fromPlayIdx: prevJ, toPlayIdx: j});
+      i -= 1;
+      j = prevJ;
+    } else break;
   }
   path.reverse();
-  return path;
+  jumps.reverse();
+  return {path, jumps};
 }
 
 function medianOf(values, fallback = 1) {
@@ -269,6 +277,8 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
   harmonyWeight = 0.42,
   tempoWeight = 0.10,
   skipPenalty = 0.45,
+  enableJumps = true,
+  jumpPenalty = 2.6,
   preferEarlyStart = false,
   lockedAnchor = null, // {audioBarIndex, playIndex}
   globalOffsetSec = 0,
@@ -308,6 +318,7 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
   const INF = 1e12;
   const dp = new Float64Array(N * M).fill(INF);
   const ptr = new Uint8Array(N * M);
+  const jumpFrom = enableJumps ? new Int32Array(N * M).fill(-1) : null;
   ptr._cols = M;
 
   // Subsequence DTW: row 0 can start at any score bar j.
@@ -320,14 +331,32 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
     ptr[j] = 0;
   }
 
-  // Slope-constrained Itakura-style transitions {(1,1), (2,1), (1,2)} with additive skipPenalty:
-  // prevents unbounded bar skipping/acceleration on repetitive or quiet passages while still
-  // absorbing isolated missed/extra downbeats.
+  // Slope-constrained Itakura-style transitions {(1,1), (2,1), (1,2)} with additive skipPenalty,
+  // plus optional forward Jump-DTW (Fremerey/Müller) with high jumpPenalty to absorb mid-song
+  // structural cuts (e.g. radio edit omitting a verse or solo) while staying strictly monotonic.
+  const prefixMinVal = enableJumps ? new Float64Array(M) : null;
+  const prefixMinIdx = enableJumps ? new Int32Array(M) : null;
+
   for (let i = 1; i < N; i++) {
+    if (enableJumps) {
+      let bestVal = INF;
+      let bestIdx = -1;
+      for (let p = 0; p < M; p++) {
+        const v = dp[(i - 1) * M + p];
+        if (v < bestVal) {
+          bestVal = v;
+          bestIdx = p;
+        }
+        prefixMinVal[p] = bestVal;
+        prefixMinIdx[p] = bestIdx;
+      }
+    }
+
     for (let j = 0; j < M; j++) {
       const c = costMatrix[i * M + j];
       let best = INF;
       let dir = 0;
+      let jFrom = -1;
 
       // (1, 1): standard 1-to-1 bar step
       if (j >= 1) {
@@ -347,8 +376,19 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
         if (h2 < best) { best = h2; dir = 3; }
       }
 
+      // Forward structural jump: (i - 1, p) -> (i, j) for any p <= j - 3 (skips >= 2 GP bars).
+      if (enableJumps && j >= 3 && prefixMinIdx[j - 3] >= 0) {
+        const jumpCost = prefixMinVal[j - 3] + c + jumpPenalty;
+        if (jumpCost < best) {
+          best = jumpCost;
+          dir = 4;
+          jFrom = prefixMinIdx[j - 3];
+        }
+      }
+
       dp[i * M + j] = best;
       ptr[i * M + j] = dir;
+      if (jumpFrom) jumpFrom[i * M + j] = jFrom;
     }
   }
 
@@ -362,7 +402,7 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
 
   const candidates = [];
   for (const entry of endCosts) {
-    const path = backtrackPath(ptr, N, entry.endJ);
+    const {path, jumps} = backtrackPath(ptr, N, entry.endJ, jumpFrom);
     const startPlayIndex = path[0][1];
     // Keep candidates with distinct start positions (>= 2 bars apart).
     if (candidates.some((cand) => Math.abs(cand.startPlayIndex - startPlayIndex) < 2)) continue;
@@ -388,6 +428,11 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
       quality: Math.max(0, Math.min(1, 1 - meanCost)),
       syncPoints,
       barQuality,
+      jumps: jumps.map((jp) => ({
+        fromBar: (scoreBars[jp.fromPlayIdx]?.barIndex ?? jp.fromPlayIdx) + 1,
+        toBar: (scoreBars[jp.toPlayIdx]?.barIndex ?? jp.toPlayIdx) + 1,
+        audioSec: audioBars[jp.toAudioIdx]?.startSec ?? 0,
+      })),
       lowConfidenceCount: barQuality.filter((b) => b.lowConfidence).length,
     });
     if (candidates.length >= maxCandidates) break;
@@ -411,6 +456,88 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
     ambiguous,
     syncPoints: best.syncPoints,
     barQuality: best.barQuality,
+    jumps: best.jumps,
     lockedAnchor: lockedAnchor ? {...lockedAnchor} : null,
+  };
+}
+
+// V2: Evaluate all beat-phase shifts (0 .. beatsPerBar - 1) of Beat This! downbeats to automatically
+// recover from beat-1 / beat-3 inversions on syncopated grooves, with a small nativePhaseBonus
+// so we keep Beat This!'s native downbeat phase unless another shift clearly wins.
+export function alignWithAutoBeatPhase({
+  downbeatsSec,
+  beatsSec = null,
+  beatsPerBar = 4,
+  extractAudioBars,
+  shiftDownbeats,
+  scoreBars,
+  dtwOptions = {},
+  enableAutoPhase = true,
+  nativePhaseBonus = 0.06,
+}) {
+  const bpb = Math.max(2, Math.min(8, Math.round(Number(beatsPerBar) || 4)));
+  const canTestPhases = Boolean(
+    enableAutoPhase
+    && !dtwOptions.lockedAnchor
+    && typeof shiftDownbeats === 'function'
+    && Array.isArray(downbeatsSec)
+    && downbeatsSec.length >= 6
+    && Array.isArray(beatsSec)
+    && beatsSec.length >= bpb * 2
+    && bpb <= 6,
+  );
+  const shifts = canTestPhases ? Array.from({length: bpb}, (_, k) => k) : [0];
+
+  let bestRun = null;
+  const phaseScores = [];
+
+  for (const shift of shifts) {
+    const candidateDownbeats = shift === 0 ? downbeatsSec : shiftDownbeats(beatsSec, downbeatsSec, shift);
+    if (!candidateDownbeats?.length) continue;
+    const audioFeat = extractAudioBars(candidateDownbeats);
+    if (!audioFeat?.bars?.length) continue;
+
+    const useBass = Boolean(dtwOptions.scoreHasBass && audioFeat.hasBass);
+    const useDrums = Boolean(dtwOptions.scoreHasDrums && audioFeat.hasDrums);
+    const useHarmony = Boolean(dtwOptions.scoreHasHarmony && audioFeat.hasHarmony);
+    const anyFeature = useBass || useDrums || useHarmony;
+    const flags = {
+      useBass: anyFeature ? useBass : true,
+      useDrums: anyFeature ? useDrums : true,
+      useHarmony,
+    };
+
+    const res = alignBarsSubsequenceDtw(audioFeat.bars, scoreBars, {
+      ...dtwOptions,
+      ...flags,
+      beatsSec,
+    });
+    if (!res?.valid) continue;
+
+    const effectiveCost = res.best.meanCost + (shift === 0 ? 0 : nativePhaseBonus);
+    phaseScores.push({shift, meanCost: res.best.meanCost, quality: res.best.quality, startBar: res.best.startBar});
+
+    if (!bestRun || effectiveCost < bestRun.effectiveCost) {
+      bestRun = {shift, effectiveCost, res, audioFeat, flags};
+    }
+  }
+
+  if (!bestRun) {
+    return {
+      valid: false,
+      error: 'Aucun alignement cohérent trouvé.',
+      syncPoints: [],
+      candidates: [],
+      selectedBeatShift: 0,
+      phaseScores,
+    };
+  }
+
+  return {
+    ...bestRun.res,
+    selectedBeatShift: bestRun.shift,
+    phaseScores,
+    _audioFeat: bestRun.audioFeat,
+    _flags: bestRun.flags,
   };
 }

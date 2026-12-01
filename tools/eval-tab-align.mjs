@@ -16,8 +16,8 @@ import * as alphaTab from '../examples/wam/projects/tab-align/vendor/alphatab/al
 import {describeScore} from '../examples/wam/projects/tab-align/TabScoreModel.js';
 import {sanitizeDownbeats} from '../examples/wam/projects/tab-align/TabBeatGrid.js';
 import {extractPlayedBars, extractScoreBarFeatures} from '../examples/wam/projects/tab-align/TabScoreFeatures.js';
-import {extractAudioBarFeatures} from '../examples/wam/projects/tab-align/TabAudioFeatures.js';
-import {alignBarsSubsequenceDtw} from '../examples/wam/projects/tab-align/TabAlignDtw.js';
+import {extractAudioBarFeatures, shiftDownbeatsByBeats} from '../examples/wam/projects/tab-align/TabAudioFeatures.js';
+import {alignWithAutoBeatPhase} from '../examples/wam/projects/tab-align/TabAlignDtw.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MANIFEST_PATH = path.join(ROOT_DIR, 'benchmarks/tab-align/manifest.json');
@@ -332,26 +332,27 @@ function evaluateSong(song, thresholds) {
 
   const sanitizedDownbeats = sanitizeDownbeats(rawBeatsSec, rawDownbeatsSec, {beatsPerBar});
   const t0 = performance.now();
-  const audioFeat = extractAudioBarFeatures({
-    bassPcm,
-    drumsPcm,
-    otherPcm,
-    sampleRate,
+  const dtw = alignWithAutoBeatPhase({
     downbeatsSec: sanitizedDownbeats,
-    offsetSec: rangeStartSec,
-  });
-
-  const useBass = Boolean(scoreFeat.hasBass && audioFeat.hasBass);
-  const useDrums = Boolean(scoreFeat.hasDrums && audioFeat.hasDrums);
-  const useHarmony = Boolean(scoreFeat.hasHarmony && audioFeat.hasHarmony);
-  const anyFeature = useBass || useDrums || useHarmony;
-
-  const dtw = alignBarsSubsequenceDtw(audioFeat.bars, scoreFeat.bars, {
-    useBass: anyFeature ? useBass : true,
-    useDrums: anyFeature ? useDrums : true,
-    useHarmony,
-    preferEarlyStart: rangeStartSec < 1.0,
     beatsSec: rawBeatsSec,
+    beatsPerBar,
+    shiftDownbeats: shiftDownbeatsByBeats,
+    extractAudioBars: (candidateDownbeats) => extractAudioBarFeatures({
+      bassPcm,
+      drumsPcm,
+      otherPcm,
+      sampleRate,
+      downbeatsSec: candidateDownbeats,
+      offsetSec: rangeStartSec,
+    }),
+    scoreBars: scoreFeat.bars,
+    dtwOptions: {
+      scoreHasBass: scoreFeat.hasBass,
+      scoreHasDrums: scoreFeat.hasDrums,
+      scoreHasHarmony: scoreFeat.hasHarmony,
+      preferEarlyStart: rangeStartSec < 1.0,
+      enableJumps: true,
+    },
   });
   const elapsedMs = performance.now() - t0;
 

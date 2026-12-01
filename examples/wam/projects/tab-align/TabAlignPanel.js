@@ -856,6 +856,7 @@ export class TabAlignPanel {
         sampleRate,
         downbeatsSec,
         beatsSec,
+        beatsPerBar: this.playedBars?.[0]?.timeSignatureNumerator || 4,
         offsetSec,
         preferEarlyStart: rangeStartSec < 1.0,
         scoreBars: scoreFeat.bars,
@@ -919,8 +920,18 @@ export class TabAlignPanel {
       this.dtwResult.usedHarmony && 'guitare/other',
     ].filter(Boolean).join('+');
     const lockTag = this.lockedAnchor ? ' · verrouillé' : '';
-    this.dtwSummaryEl.textContent = `DTW (${used}) : mes. ${cand.startBar}–${cand.endBar} · qual. ${pct} %${ambig}${lockTag}`;
-    this.statusBadge.textContent = `Aligné · mes. ${cand.startBar}–${cand.endBar}`;
+    const phaseShift = this.dtwResult.selectedBeatShift || 0;
+    const phaseTag = phaseShift > 0 ? ` · phase +${phaseShift} tps` : '';
+    const jumpCount = cand.jumps?.length || 0;
+    const jumpTag = jumpCount > 0 ? ` · ${jumpCount} saut${jumpCount > 1 ? 's' : ''}` : '';
+    const firstSec = (cand.syncPoints?.[0]?.millisecondOffset ?? 0) / 1000;
+    const preIntroTag = firstSec >= 3.0 && cand.startBar > 1
+      ? ` · début audio ${Math.floor(firstSec / 60)}:${String(Math.floor(firstSec % 60)).padStart(2, '0')}`
+      : '';
+    this.dtwSummaryEl.textContent = `DTW (${used}) : mes. ${cand.startBar}–${cand.endBar} · qual. ${pct} %${phaseTag}${jumpTag}${preIntroTag}${ambig}${lockTag}`;
+    this.statusBadge.textContent = preIntroTag
+      ? `Aligné · mes. ${cand.startBar}–${cand.endBar} (${Math.floor(firstSec / 60)}:${String(Math.floor(firstSec % 60)).padStart(2, '0')})`
+      : `Aligné · mes. ${cand.startBar}–${cand.endBar}`;
     this.beatStatusEl.classList.remove('is-error');
     const ms = Math.round(this.dtwResult.timing?.totalMs ?? 0);
     this.beatStatusEl.textContent = `Alignement appliqué (${cand.syncPoints.length} points temps/mesures, ${ms} ms).`;
