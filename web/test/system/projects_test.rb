@@ -381,10 +381,10 @@ class ProjectsTest < ApplicationSystemTestCase
       assert_selector "body[data-rack-dock=expanded]"
     end
 
-    # Import audio > Import from a file, then keep it as one track (no separation).
+    # Import audio (straight to the file dialog without YouTube access), then
+    # keep it as one track (no separation).
     def import_audio(fixture)
       click_on "Import audio"
-      within("dialog[open]") { click_on "Import from a file" }
       within("dialog[open]") do
         find("input[type=file]", visible: :all).attach_file(file_fixture(fixture))
         click_on "Import audio"
