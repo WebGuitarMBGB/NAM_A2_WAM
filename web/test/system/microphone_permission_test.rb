@@ -35,7 +35,7 @@ class MicrophonePermissionTest < ApplicationSystemTestCase
     visit "/rack/"
     page.execute_script("window.name = 'dismiss-first-prompt'; location.reload()")
     wait_for_rack(wait: 40)
-    assert_text "Cannot detect channels"
+    assert_selector "#inputChannel option", exact_text: "Channels unavailable", visible: :all # the dismissed prompt left no channels to list
 
     click_on "Enable live input"
     assert_text "Live input active", wait: 10
