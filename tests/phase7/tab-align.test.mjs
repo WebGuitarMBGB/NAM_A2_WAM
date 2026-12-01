@@ -40,7 +40,7 @@ import {
   extractScoreBarFeatures,
 } from '../../examples/wam/projects/tab-align/TabScoreFeatures.js';
 import {backfillLeadingDownbeats, extractAudioBarFeatures, shiftDownbeatsByBeats} from '../../examples/wam/projects/tab-align/TabAudioFeatures.js';
-import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase, smoothAnomalousBarTimestamps} from '../../examples/wam/projects/tab-align/TabAlignDtw.js';
+import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase, estimateGlobalChromaShift, smoothAnomalousBarTimestamps} from '../../examples/wam/projects/tab-align/TabAlignDtw.js';
 import * as alphaTab from '../../examples/wam/projects/tab-align/vendor/alphatab/alphaTab.core.min.mjs';
 
 const VENDOR_DIR = new URL('../../examples/wam/projects/tab-align/vendor/alphatab/', import.meta.url);
@@ -860,4 +860,51 @@ test('V2 forward Jump-DTW bridges an 8-bar mid-song radio edit cut while staying
     assert.ok(res.syncPoints[i].barIndex > res.syncPoints[i - 1].barIndex);
     assert.ok(res.syncPoints[i].millisecondOffset > res.syncPoints[i - 1].millisecondOffset);
   }
+});
+
+test('V2 auto-transposition aligns an Eb-tuned GP tab against a standard-E studio recording (like U2 One)', () => {
+  const makeHarmonyBar = (idx, pc, startSec = null) => {
+    const chroma = new Array(12).fill(0);
+    chroma[pc] = 1;
+    return {
+      index: idx,
+      playIndex: idx,
+      barIndex: idx,
+      barOccurence: 0,
+      startSec: startSec ?? idx * 2.64,
+      endSec: (startSec ?? idx * 2.64) + 2.64,
+      expectedDurationSec: 2.64,
+      relDuration: 1,
+      timeSignatureNumerator: 4,
+      bassChroma: new Array(12).fill(0),
+      bassOnsets: [0, 0, 0, 0],
+      bassActivity: 0,
+      drumKick: [1, 0, 0, 0],
+      drumSnare: [0, 0, 1, 0],
+      drumHat: [0.5, 0.5, 0.5, 0.5],
+      drumOnsets: [0.5, 0.5, 0.5, 0.5],
+      drumActivity: 1,
+      harmonyChroma: chroma,
+      harmonyOnsets: [1, 0, 0, 0],
+      harmonyActivity: 1,
+    };
+  };
+
+  // Studio audio in Am (A=9, D=2, F=5, G=7); GP5 tab tuned 1 semitone down in Eb (G#=8, C#=1, E=4, F#=6).
+  const audioPcs = [9, 2, 5, 7, 9, 2, 5, 7];
+  const scorePcs = [8, 1, 4, 6, 8, 1, 4, 6];
+  const audioBars = audioPcs.map((pc, i) => makeHarmonyBar(i, pc, 0.74 + i * 2.64));
+  const scoreBars = scorePcs.map((pc, i) => makeHarmonyBar(i, pc));
+
+  assert.equal(estimateGlobalChromaShift(audioBars, scoreBars, {useBass: false, useHarmony: true}), 1);
+  const res = alignBarsSubsequenceDtw(audioBars, scoreBars, {
+    useBass: false,
+    useDrums: true,
+    useHarmony: true,
+  });
+  assert.equal(res.valid, true);
+  assert.equal(res.detectedSemitoneShift, 1);
+  assert.equal(res.best.startBar, 1);
+  assert.equal(res.best.endBar, 8);
+  assert.ok(res.best.quality > 0.95, `Expected quality > 0.95, got ${res.best.quality}`);
 });

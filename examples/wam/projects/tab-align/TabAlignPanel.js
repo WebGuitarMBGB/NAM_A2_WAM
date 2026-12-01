@@ -922,13 +922,15 @@ export class TabAlignPanel {
     const lockTag = this.lockedAnchor ? ' · verrouillé' : '';
     const phaseShift = this.dtwResult.selectedBeatShift || 0;
     const phaseTag = phaseShift > 0 ? ` · phase +${phaseShift} tps` : '';
+    const semiShift = this.dtwResult.detectedSemitoneShift || 0;
+    const tuneTag = semiShift !== 0 ? ` · accordage ${semiShift > 0 ? '+' : ''}${semiShift} ½-ton` : '';
     const jumpCount = cand.jumps?.length || 0;
     const jumpTag = jumpCount > 0 ? ` · ${jumpCount} saut${jumpCount > 1 ? 's' : ''}` : '';
     const firstSec = (cand.syncPoints?.[0]?.millisecondOffset ?? 0) / 1000;
     const preIntroTag = firstSec >= 3.0 && cand.startBar > 1
       ? ` · début audio ${Math.floor(firstSec / 60)}:${String(Math.floor(firstSec % 60)).padStart(2, '0')}`
       : '';
-    this.dtwSummaryEl.textContent = `DTW (${used}) : mes. ${cand.startBar}–${cand.endBar} · qual. ${pct} %${phaseTag}${jumpTag}${preIntroTag}${ambig}${lockTag}`;
+    this.dtwSummaryEl.textContent = `DTW (${used}) : mes. ${cand.startBar}–${cand.endBar} · qual. ${pct} %${tuneTag}${phaseTag}${jumpTag}${preIntroTag}${ambig}${lockTag}`;
     this.statusBadge.textContent = preIntroTag
       ? `Aligné · mes. ${cand.startBar}–${cand.endBar} (${Math.floor(firstSec / 60)}:${String(Math.floor(firstSec % 60)).padStart(2, '0')})`
       : `Aligné · mes. ${cand.startBar}–${cand.endBar}`;

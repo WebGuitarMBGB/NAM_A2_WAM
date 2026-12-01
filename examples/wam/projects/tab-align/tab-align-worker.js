@@ -1,7 +1,7 @@
 // TA4/V2 Web Worker: runs multi-stem FFT feature extraction, automatic beat-phase selection,
 // and forward Jump-DTW off the main thread.
-import {extractAudioBarFeatures, shiftDownbeatsByBeats} from './TabAudioFeatures.js?v=20261201v2';
-import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase} from './TabAlignDtw.js?v=20261201v2';
+import {extractAudioBarFeatures, shiftDownbeatsByBeats} from './TabAudioFeatures.js?v=20261201v3';
+import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase} from './TabAlignDtw.js?v=20261201v3';
 
 let cachedAudioBars = null;
 let cachedScoreBars = null;
@@ -37,7 +37,7 @@ self.onmessage = ({data: req}) => {
           scoreHasDrums: Boolean(req.scoreHasDrums),
           scoreHasHarmony: Boolean(req.scoreHasHarmony),
           preferEarlyStart: Boolean(req.preferEarlyStart),
-          enableJumps: req.enableJumps !== false,
+          enableJumps: Boolean(req.enableJumps),
           lockedAnchor: req.lockedAnchor ?? null,
           globalOffsetSec: req.globalOffsetSec ?? 0,
         },
@@ -55,7 +55,7 @@ self.onmessage = ({data: req}) => {
       cachedFlags = {
         ...flags,
         preferEarlyStart: Boolean(req.preferEarlyStart),
-        enableJumps: req.enableJumps !== false,
+        enableJumps: Boolean(req.enableJumps),
       };
 
       send('result', {

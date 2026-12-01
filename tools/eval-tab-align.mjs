@@ -351,7 +351,7 @@ function evaluateSong(song, thresholds) {
       scoreHasDrums: scoreFeat.hasDrums,
       scoreHasHarmony: scoreFeat.hasHarmony,
       preferEarlyStart: rangeStartSec < 1.0,
-      enableJumps: true,
+      enableJumps: false,
     },
   });
   const elapsedMs = performance.now() - t0;

@@ -1,7 +1,7 @@
 // Generation-guarded client for tab-align-worker.js (TA4).
 export class TabAlignWorkerClient {
   constructor({
-    workerFactory = () => new Worker(new URL('./tab-align-worker.js?v=20261201v2', import.meta.url), {type: 'module'}),
+    workerFactory = () => new Worker(new URL('./tab-align-worker.js?v=20261201v3', import.meta.url), {type: 'module'}),
     onProgress = () => {},
   } = {}) {
     this.workerFactory = workerFactory;

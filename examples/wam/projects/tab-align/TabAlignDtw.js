@@ -268,6 +268,68 @@ export function pathToFlatSyncPoints(path, audioBars, scoreBars, costMatrix, {
   return {syncPoints, barQuality};
 }
 
+function rotateChroma(chroma, semitones) {
+  if (!chroma?.length || !semitones) return chroma;
+  const shift = ((semitones % 12) + 12) % 12;
+  if (shift === 0) return chroma;
+  const out = new Array(12);
+  for (let i = 0; i < 12; i++) out[(i + shift) % 12] = chroma[i];
+  return out;
+}
+
+// Detect a global tuning/transposition mismatch between audio and GP score (e.g. Eb-tuned
+// community tab vs standard-E studio recording, capo, or pitch-shifted backing track).
+// Returns shift in [-5, +6] semitones to apply to score chromas, or 0 if already in tune.
+export function estimateGlobalChromaShift(audioBars, scoreBars, {useBass = true, useHarmony = true} = {}) {
+  const aSum = new Float64Array(12);
+  const sSum = new Float64Array(12);
+  let aCount = 0;
+  let sCount = 0;
+
+  for (const bar of audioBars ?? []) {
+    if (useBass && (bar.bassActivity ?? 0) > 0.15 && bar.bassChroma?.length === 12) {
+      for (let p = 0; p < 12; p++) aSum[p] += bar.bassChroma[p];
+      aCount++;
+    }
+    if (useHarmony && (bar.harmonyActivity ?? 0) > 0.15 && bar.harmonyChroma?.length === 12) {
+      for (let p = 0; p < 12; p++) aSum[p] += bar.harmonyChroma[p];
+      aCount++;
+    }
+  }
+  for (const bar of scoreBars ?? []) {
+    if (useBass && (bar.bassActivity ?? 0) > 0.15 && bar.bassChroma?.length === 12) {
+      for (let p = 0; p < 12; p++) sSum[p] += bar.bassChroma[p];
+      sCount++;
+    }
+    if (useHarmony && (bar.harmonyActivity ?? 0) > 0.15 && bar.harmonyChroma?.length === 12) {
+      for (let p = 0; p < 12; p++) sSum[p] += bar.harmonyChroma[p];
+      sCount++;
+    }
+  }
+  if (aCount < 4 || sCount < 4) return 0;
+
+  let na = 0;
+  let ns = 0;
+  for (let p = 0; p < 12; p++) { na += aSum[p] * aSum[p]; ns += sSum[p] * sSum[p]; }
+  const denom = Math.sqrt(na * ns);
+  if (denom <= 1e-9) return 0;
+
+  const sims = new Array(12).fill(0);
+  for (let shift = 0; shift < 12; shift++) {
+    let dot = 0;
+    for (let p = 0; p < 12; p++) dot += aSum[(p + shift) % 12] * sSum[p];
+    sims[shift] = dot / denom;
+  }
+
+  let bestShift = 0;
+  for (let shift = 1; shift < 12; shift++) {
+    if (sims[shift] > sims[bestShift]) bestShift = shift;
+  }
+  if (bestShift === 0) return 0;
+  if (sims[bestShift] < 0.65 || sims[bestShift] < sims[0] + 0.15) return 0;
+  return bestShift > 6 ? bestShift - 12 : bestShift;
+}
+
 export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
   useBass = true,
   useDrums = true,
@@ -277,8 +339,9 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
   harmonyWeight = 0.42,
   tempoWeight = 0.10,
   skipPenalty = 0.45,
-  enableJumps = true,
+  enableJumps = false,
   jumpPenalty = 2.6,
+  autoTranspose = true,
   preferEarlyStart = false,
   lockedAnchor = null, // {audioBarIndex, playIndex}
   globalOffsetSec = 0,
@@ -294,11 +357,22 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
   const effectiveBass = Boolean(useBass);
   const effectiveDrums = Boolean(useDrums);
   const effectiveHarmony = Boolean(useHarmony);
+  const detectedSemitoneShift = autoTranspose && (effectiveBass || effectiveHarmony)
+    ? estimateGlobalChromaShift(audioBars, scoreBars, {useBass: effectiveBass, useHarmony: effectiveHarmony})
+    : 0;
+  const alignedScoreBars = detectedSemitoneShift !== 0
+    ? scoreBars.map((sb) => ({
+      ...sb,
+      bassChroma: rotateChroma(sb.bassChroma, detectedSemitoneShift),
+      harmonyChroma: rotateChroma(sb.harmonyChroma, detectedSemitoneShift),
+    }))
+    : scoreBars;
+
   const costMatrix = new Float32Array(N * M);
 
   for (let i = 0; i < N; i++) {
     for (let j = 0; j < M; j++) {
-      let c = barPairCost(audioBars[i], scoreBars[j], {
+      let c = barPairCost(audioBars[i], alignedScoreBars[j], {
         useBass: effectiveBass,
         useDrums: effectiveDrums,
         useHarmony: effectiveHarmony,
@@ -377,7 +451,8 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
       }
 
       // Forward structural jump: (i - 1, p) -> (i, j) for any p <= j - 3 (skips >= 2 GP bars).
-      if (enableJumps && j >= 3 && prefixMinIdx[j - 3] >= 0) {
+      // Guard i >= 4 so a jump can never bypass preferEarlyStart right at the start of the song.
+      if (enableJumps && i >= 4 && j >= 3 && prefixMinIdx[j - 3] >= 0) {
         const jumpCost = prefixMinVal[j - 3] + c + jumpPenalty;
         if (jumpCost < best) {
           best = jumpCost;
@@ -457,6 +532,7 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
     syncPoints: best.syncPoints,
     barQuality: best.barQuality,
     jumps: best.jumps,
+    detectedSemitoneShift,
     lockedAnchor: lockedAnchor ? {...lockedAnchor} : null,
   };
 }
