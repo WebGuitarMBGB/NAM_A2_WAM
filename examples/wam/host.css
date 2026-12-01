@@ -303,21 +303,21 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .project-timeline { --bars: 16; --playhead: 0; --loop-start: 0; --loop-end: 0; margin-bottom: var(--tl-space-4); }
 .project-timeline[hidden] { display: none; }
 /* Two cards: the transport bar (with the recording status under it), a gap, then ruler + tracks. */
-.project-timeline-head { display: flex; align-items: center; gap: var(--tl-space-4); padding: 12px 18px;
+.project-timeline-head { display: flex; align-items: center; gap: var(--tl-space-4); padding: 12px 32px 12px 18px;
   background: var(--tl-surface-4); border: 1px solid var(--tl-border); border-radius: var(--tl-radius-lg); }
 .project-timeline-head:has(+ .record-status-bar:not([hidden])) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .project-track-viewport { margin-top: 8px; overflow: hidden; background: var(--tl-surface-1); border: 1px solid var(--tl-border); border-radius: var(--tl-radius-lg); }
 .project-transport { display: flex; gap: 5px; }
-/* Thin vertical rule between kinds of action: transport | master | position | loop … tempo | click. */
+/* Transport | loop | position on the left; master | tempo | click pushed to the right. */
 .project-head-sep { flex: none; width: 1px; height: 20px; margin-inline: 4px; background: var(--tl-border-subtle); }
 .project-position { display: flex; align-items: baseline; gap: 10px; }
 .project-clock, .project-bar { font: 600 var(--tl-fs-md) var(--tl-font-mono); letter-spacing: .05em; font-variant-numeric: tabular-nums; }
 .project-clock { min-width: 84px; color: var(--tl-text); }
 .project-bar { min-width: 5ch; color: var(--tl-text-muted); } /* same type as the clock, a step quieter */
-/* Loop: one LED toggle; the × that clears the region shows only once there is one. */
-.project-loop { display: flex; align-items: center; gap: 4px; }
+/* Loop: one LED toggle; the × that clears the region shows only once there is one, in a reserved slot so nothing shifts. */
+/* A fixed second column: tl-icon-button forces display:none !important when hidden, so the slot lives on the grid. */
+.project-loop { display: grid; grid-template-columns: auto 24px; align-items: center; gap: 4px; }
 .project-loop tl-icon-button { width: 24px; height: 24px; }
-.project-loop tl-icon-button[hidden] { display: none; }
 .led-toggle { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; color: var(--tl-text-muted); background: var(--tl-surface-3);
   border: 1px solid var(--tl-border); border-radius: var(--tl-radius-sm); font: 600 var(--tl-fs-xs) var(--tl-font-ui); cursor: pointer; }
 .led-toggle i { width: 6px; height: 6px; border-radius: 50%; background: var(--tl-border-strong); }
@@ -326,7 +326,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .led-toggle:disabled { opacity: .35; cursor: not-allowed; }
 .led-toggle[aria-pressed="true"] { color: var(--tl-accent); background: var(--tl-accent-tint); border-color: var(--tl-accent-border); }
 .led-toggle[aria-pressed="true"] i { background: var(--tl-accent); box-shadow: var(--tl-glow-led, none); }
-.project-tempo { margin-left: auto; color: var(--tl-text-muted); font: 500 var(--tl-fs-xs) var(--tl-font-mono); }
+.project-tempo { color: var(--tl-text-muted); font: 500 var(--tl-fs-xs) var(--tl-font-mono); }
 .project-tempo[data-bpm-source="default"], .project-tempo[data-bpm-source="estimated"] { font-style: italic; opacity: .75; }
 /* Ruler and lanes share the track rows' grid and the lanes' inset, so bar 1 lines up with the clips. */
 .project-ruler-row { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); height: 54px; background: var(--tl-bg);
@@ -579,7 +579,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .record-calibration label { display: flex; align-items: center; gap: 8px; }
 
 
-.project-master{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tl-text-muted)}.project-master tl-slider{width:130px;min-width:0}.project-master output{min-width:36px;font-variant-numeric:tabular-nums}
+.project-master{display:flex;align-items:center;margin-left:auto;gap:8px;font-size:12px;color:var(--tl-text-muted)}.project-master tl-slider{width:160px;min-width:0}.project-master output{min-width:36px;font-variant-numeric:tabular-nums}
 
 .appearance-field { display: grid; gap: 8px; margin: 20px 0 12px; }
 .appearance-field tl-select { max-width: 360px; }
@@ -607,7 +607,7 @@ body[data-workspace] { --tl-topbar-height: 66px; } /* brand rule level with the 
 .project-track-viewport { min-width: 0; }
 .project-track-viewport:focus { outline: none; }
 .project-track-viewport:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--tl-accent); outline-offset: -2px; }
-body[data-workspace="projects"] .project-timeline-head { flex-wrap: wrap; gap: 12px; padding: 8px 12px; }
+body[data-workspace="projects"] .project-timeline-head { flex-wrap: wrap; gap: 12px; padding: 8px 28px 8px 12px; }
 body[data-workspace="projects"] .tracks-canvas { padding: 10px 16px; }
 body[data-workspace="projects"] .studio-separation { margin-bottom: 8px; padding-bottom: 8px; }
 body[data-workspace="projects"] .studio-separation-actions { gap: 6px; }
@@ -634,7 +634,7 @@ body[data-workspace="projects"] .studio-separation-actions tl-button { height: 3
   .projects-header { flex-wrap: wrap; }
   .projects-header .preset-meta { white-space: normal; }
   .projects-header-actions { max-width: 100%; }
-  body[data-workspace="projects"] .project-tempo { margin-left: 0; }
+  body[data-workspace="projects"] .project-master { margin-left: 0; }
   body[data-workspace="projects"] .project-track-viewport { overflow-x: auto; }
 }
 
@@ -653,7 +653,7 @@ body[data-workspace="projects"] .studio-separation-actions tl-button { height: 3
 
 body[data-workspace="projects"] .project-timeline-head { gap:8px; }
 body[data-workspace="projects"] .project-clock { min-width:76px; }
-body[data-workspace="projects"] .project-master tl-slider { width:110px; }
+body[data-workspace="projects"] .project-master tl-slider { width:160px; }
 
 /* Secondary Studio controls live in native dialogs; the operation strip stays visible. */
 .studio-options-content { display: grid; gap: 12px; }
@@ -687,7 +687,7 @@ body[data-workspace="projects"][data-studio-density="compact"] .track-lane { pad
 
 .track-mode[hidden] { display: none; }
 body[data-workspace="projects"] .project-timeline-head { gap: 6px; }
-body[data-workspace="projects"] .project-master tl-slider { width: 96px; }
+body[data-workspace="projects"] .project-master tl-slider { width: 160px; }
 
 /* Visual conventions only; button identity, state, labels and actions are shared. */
 .track-control-glyph { display: none; }

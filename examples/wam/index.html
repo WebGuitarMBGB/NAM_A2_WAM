@@ -175,17 +175,17 @@
               <tl-icon-button id="projectRecord" size="sm" icon="record" aria-label="Record" title="Arm a personal track using its microphone icon, then Record" aria-pressed="false" disabled></tl-icon-button>
             </div>
             <span class="project-head-sep" aria-hidden="true"></span>
-            <label class="project-master">Master <tl-slider id="projectMasterFader" size="lg" meter popup="Master"><input id="projectMasterVolume" type="range" min="0" max="100" step="1" value="100" aria-label="Studio master volume"><span class="track-level-meter" id="projectMasterMeter" role="meter" aria-label="Studio master level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" aria-valuetext="Silence"></span></tl-slider><output id="projectMasterValue" for="projectMasterVolume">100%</output></label>
+            <div class="project-loop" role="group" aria-label="Loop">
+              <button id="projectLoop" class="led-toggle" type="button" aria-pressed="false" disabled><i></i>Loop</button>
+              <tl-icon-button id="projectLoopReset" size="sm" variant="ghost" icon="close" aria-label="Clear the loop" title="Clear the loop" hidden disabled></tl-icon-button>
+            </div>
             <span class="project-head-sep" aria-hidden="true"></span>
             <div class="project-position" role="group" aria-label="Time">
               <strong class="project-clock" id="projectClock" role="timer" aria-label="Position">00:00.00</strong>
               <span class="project-bar" id="projectBarBeat" title="Bar.beat">1.1</span>
             </div>
+            <label class="project-master">Master <tl-slider id="projectMasterFader" size="lg" meter popup="Master"><input id="projectMasterVolume" type="range" min="0" max="100" step="1" value="100" aria-label="Studio master volume"><span class="track-level-meter" id="projectMasterMeter" role="meter" aria-label="Studio master level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" aria-valuetext="Silence"></span></tl-slider><output id="projectMasterValue" for="projectMasterVolume">100%</output></label>
             <span class="project-head-sep" aria-hidden="true"></span>
-            <div class="project-loop" role="group" aria-label="Loop">
-              <button id="projectLoop" class="led-toggle" type="button" aria-pressed="false" disabled><i></i>Loop</button>
-              <tl-icon-button id="projectLoopReset" size="sm" variant="ghost" icon="close" aria-label="Clear the loop" title="Clear the loop" hidden disabled></tl-icon-button>
-            </div>
             <tl-button class="project-tempo" id="projectTimelineTempo" size="sm" variant="ghost" title="Project tempo and time signature"></tl-button>
             <span class="project-head-sep" aria-hidden="true"></span>
             <tl-button id="projectMetronome" size="sm" icon="metronome" aria-pressed="false" title="Click during the take">Click</tl-button>
