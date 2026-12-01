@@ -2,6 +2,7 @@ import {TempoDetection} from './TempoDetection.js';
 import {TIME_SIGNATURES, signatureOf} from './ProjectTiming.js';
 import {soundLabel} from './TrackSoundState.js';
 import {TrackMeters} from './TrackMeters.js';
+import {MeterBallistics, showLevel} from '../LevelMeter.js';
 import {StudioRecording, armShortcut} from './recording/StudioRecording.js';
 import {StudioHistory, editState, editCommand, historyShortcut} from './StudioHistory.js';
 import {audioImportDialog, importDestinationFields} from './AudioImportDialog.js';
@@ -179,7 +180,11 @@ export class ProjectsWorkspace extends EventTarget {
       this.separation = this.separationView.controller;
       this.persistence = new SeparationPersistence({api});
     }
-    if (player?.context?.createAnalyser) this.trackMeters = new TrackMeters({context: player.context, player, timeline: this.timeline});
+    if (player?.context?.createAnalyser) {
+      this.trackMeters = new TrackMeters({context: player.context, player, timeline: this.timeline});
+      const fader = this.$('projectMasterFader'), meter = this.$('projectMasterMeter'), ballistics = new MeterBallistics();
+      if (fader && meter) this.trackMeters.onMaster = (left, right) => showLevel(fader, meter, ballistics, left, right);
+    }
     account?.addEventListener('change', () => this.load());
   }
 
@@ -1155,7 +1160,7 @@ export class ProjectsWorkspace extends EventTarget {
   renderTransport() {
     const {player} = this;
     const playing = Boolean(player?.playing);
-    if(this.$('projectMasterVolume')){const volume=Math.round((player?.masterVolume??1)*100);this.$('projectMasterVolume').value=String(volume);this.$('projectMasterVolume').setAttribute('aria-valuetext',volume+'%');this.$('projectMasterValue').textContent=volume+'%';}
+    if(this.$('projectMasterVolume')){const volume=Math.round((player?.masterVolume??1)*100);this.$('projectMasterVolume').value=String(volume);this.$('projectMasterVolume').setAttribute('aria-valuetext',volume+'%');this.$('projectMasterVolume').dataset.popupValue=volume+'%';this.$('projectMasterValue').textContent=volume+'%';}
     const play = this.$('projectPlay');
     play.disabled = player?.ready === false || !player?.duration;
     play.setAttribute('icon', playing ? 'pause' : 'play');

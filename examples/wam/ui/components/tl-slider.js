@@ -8,6 +8,9 @@ import {ValuePopup, popupHtml, popupStyles, popupText} from '../value-popup.js';
 // `size="lg"`: a 22px pill track with the thumb inside it (channel-strip volume).
 // `popup="Volume"`: "Volume: 72" under the thumb while hovered, dragged or used from the keyboard, in
 // place of the focus ring (the input's data-popup-value, e.g. "−3.2 dB", replaces the number; see value-popup.js).
+// `meter`: an L/R level meter drawn in the track under the thumb (DAW channel fader). The host's animation
+// loop calls setLevels(left, right, clipping) with fractions 0…1 of the track; it only sets custom properties.
+// --meter-warn / --meter-clip move the yellow and red zones (default 77% / 92%, like tl-meter).
 const styles = popupStyles + `
   :host { position: relative; display: block; min-width: 60px; height: 18px; touch-action: none; user-select: none; cursor: pointer; }
   :host([data-disabled]) { opacity: .35; cursor: not-allowed; }
@@ -27,6 +30,20 @@ const styles = popupStyles + `
   :host([size="lg"]:focus-within) [part="thumb"] { box-shadow: var(--tl-focus-ring); }
   :host([popup][size="lg"]:focus-within) [part="thumb"] { box-shadow: 0 2px 5px #0006, inset 0 1px #ffffff40; }
   :host([popup]:not([size="lg"]):focus-within) [part="thumb"] { box-shadow: 0 0 0 1px var(--tl-border-strong), 0 1px 3px #0008; }
+  [part="meter"] { display: none; position: absolute; left: 3px; right: 3px; top: calc(50% - 4px); height: 8px; flex-direction: column; justify-content: space-between;
+    pointer-events: none; }
+  :host([meter]) [part="meter"] { display: flex; }
+  :host([meter]) [part="fill"] { opacity: .45; }
+  :host([meter][size="lg"]) [part="meter"] { left: 6px; right: 6px; top: calc(50% - 4px); }
+  [part="meter"] i { height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--tl-meter-ok) 0 var(--meter-warn, 77%),
+    var(--tl-meter-warn) var(--meter-warn, 77%) var(--meter-clip, 92%), var(--tl-meter-clip) var(--meter-clip, 92%));
+    clip-path: inset(0 calc((1 - var(--level)) * 100%) 0 0 round 2px); }
+  [part="meter"] .l { --level: var(--meter-l, 0); }
+  [part="meter"] .r { --level: var(--meter-r, 0); }
+  :host([meter]:not([size="lg"])) [part="track"] { top: calc(50% - 5px); height: 10px; background: var(--tl-surface-sunken); }
+  :host([meter]:not([size="lg"])) [part="fill"] { display: none; }
+  :host([meter]:not([size="lg"])) [part="meter"] { left: 2px; right: 2px; top: 1px; bottom: 1px; height: auto; }
+  :host([data-clipping]) [part="track"] { box-shadow: inset 0 0 0 1px var(--tl-meter-clip), 0 0 4px var(--tl-meter-clip); }
   ::slotted(input) { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important;
     opacity: 0 !important; pointer-events: none !important; }
 `;
@@ -35,7 +52,7 @@ const valueDescriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototy
 export class TlSlider extends HTMLElement {
   constructor() {
     super();
-    shadow(this, styles, `<div part="track"><span part="fill"></span></div><span part="thumb"></span><slot></slot>${popupHtml}`);
+    shadow(this, styles, `<div part="track"><span part="fill"></span><span part="meter" aria-hidden="true"><i class="l"></i><i class="r"></i></span></div><span part="thumb"></span><slot></slot>${popupHtml}`);
     this.popup = new ValuePopup(this, () => this.shadowRoot.querySelector('[part="thumb"]'));
     this.addEventListener('input', () => this.render());
     this.addEventListener('change', () => this.render());
@@ -70,6 +87,13 @@ export class TlSlider extends HTMLElement {
     this.shadowRoot.querySelector('[part="thumb"]').style.left = `calc(${t / 2}px + (100% - ${t}px) * ${r})`;
     const unit = this.getAttribute('unit');
     this.popup.update(popupText(this.input, `${this.input.value}${unit ? ` ${unit}` : ''}`));
+  }
+  // Fractions of the track (the caller picks the dB scale). Mono: right defaults to left.
+  setLevels(left, right = left, clipping = false) {
+    const clamp = v => Math.min(1, Math.max(0, Number(v) || 0));
+    this.style.setProperty('--meter-l', clamp(left).toFixed(4));
+    this.style.setProperty('--meter-r', clamp(right).toFixed(4));
+    this.toggleAttribute('data-clipping', Boolean(clipping));
   }
   drag(event) {
     if (!this.input || this.input.disabled || event.button > 0) return;

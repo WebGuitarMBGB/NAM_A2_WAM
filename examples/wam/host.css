@@ -329,7 +329,8 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .project-ruler-row { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); height: 54px; background: var(--tl-bg);
   border-bottom: 1px solid var(--tl-border-subtle); }
 /* The header column of the ruler holds Add track, so it stays in reach with the sticky ruler. */
-.project-ruler-head { display: flex; align-items: center; padding: 0 12px; border-right: 1px solid var(--tl-border-subtle); }
+/* Left padding: the + icon (inside the ghost button's own padding) lines up with the track icons below. */
+.project-ruler-head { display: flex; align-items: center; padding: 0 12px 0 5px; border-right: 1px solid var(--tl-border-subtle); }
 .project-ruler-track { padding: 0 18px; }
 .project-ruler { position: relative; height: 100%; color: var(--tl-text-muted); font: 500 10px var(--tl-font-mono); cursor: pointer; touch-action: none;
   user-select: none; }
@@ -343,7 +344,6 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .project-ruler span { position: absolute; top: 7px; padding-left: 4px; border-left: 1px solid var(--tl-border); line-height: 1; }
 .project-tracks { margin: 0; padding: 0; list-style: none; }
 .track-row { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); min-height: 92px; border-bottom: 1px solid var(--tl-border-subtle); cursor: pointer; }
-.track-row:last-child { border-bottom: 0; }
 /* Icon + name of the track header (ProjectTimeline). */
 .track-handle { display: flex; align-items: center; gap: 6px; min-width: 0; }
 /* The whole header grabs the track; its controls keep their own cursor (cursor inherits). */
@@ -559,9 +559,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .record-meter output { min-width: 115px; font: var(--tl-fs-xs) var(--tl-font-mono); }
 .track-mode-r.active { color: white; background: #b43939; border-color: #e96a6a; }
 #projectRecord[disabled] { opacity: .65; }
-.track-level-meter { position: relative; flex: 0 0 9px; width: 9px; min-height: 62px; align-self: stretch; overflow: hidden; border-radius: 3px; background: var(--tl-surface-sunken); border: 1px solid var(--tl-border); --track-level: 0%; }
-.track-level-fill { position: absolute; inset: auto 0 0; height: var(--track-level); background: var(--tl-meter-ok); transition: height 80ms linear; }
-.track-level-meter.clipping .track-level-fill { background: var(--tl-meter-clip); }
+.track-level-meter { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Play: same size as the other transport buttons, kept as the main one by its accent fill. */
 #projectPlay, #projectPlay[aria-pressed="true"] { color: var(--tl-on-accent); background: var(--tl-accent); border-color: var(--tl-accent); }
 #projectPlay:hover { background: var(--tl-accent-hover); border-color: var(--tl-accent-hover); }
@@ -574,7 +572,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .record-calibration label { display: flex; align-items: center; gap: 8px; }
 
 
-.project-master{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tl-text-muted)}.project-master input{width:100px;accent-color:var(--tl-accent)}.project-master output{min-width:36px;font-variant-numeric:tabular-nums}
+.project-master{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tl-text-muted)}.project-master tl-slider{width:130px;min-width:0}.project-master output{min-width:36px;font-variant-numeric:tabular-nums}
 
 .appearance-field { display: grid; gap: 8px; margin: 20px 0 12px; }
 .appearance-field tl-select { max-width: 360px; }
@@ -648,7 +646,7 @@ body[data-workspace="projects"] .studio-separation-actions tl-button { height: 3
 
 body[data-workspace="projects"] .project-timeline-head { gap:8px; }
 body[data-workspace="projects"] .project-clock { min-width:76px; }
-body[data-workspace="projects"] .project-master input { width:80px; }
+body[data-workspace="projects"] .project-master tl-slider { width:110px; }
 
 /* Secondary Studio controls live in native dialogs; the operation strip stays visible. */
 .studio-options-content { display: grid; gap: 12px; }
@@ -671,11 +669,10 @@ body[data-workspace="projects"] .project-master input { width:80px; }
 .track-row.armed .track-name { color: var(--tl-danger); }
 .track-row.recording .track-lane { box-shadow: inset 0 0 0 1px var(--tl-danger); }
 body[data-workspace="projects"][data-studio-density="compact"] .track-row { min-height: 76px; }
-body[data-workspace="projects"][data-studio-density="compact"] .track-label { padding: 6px 8px 6px 4px; gap: 6px; align-items: center; }
+body[data-workspace="projects"][data-studio-density="compact"] .track-label { padding: 6px 8px 6px 16px; gap: 6px; align-items: center; }
 body[data-workspace="projects"][data-studio-density="compact"] .track-meta { display: none; }
 body[data-workspace="projects"][data-studio-density="compact"] .track-controls { margin-top: 0; gap: 6px; }
 body[data-workspace="projects"][data-studio-density="compact"] .track-lane { padding-block: 6px; }
-body[data-workspace="projects"][data-studio-density="compact"] .track-level-meter { min-height: 60px; }
 @media (max-width: 700px) {
   .record-status-bar { flex-wrap: wrap; }
   .record-status-bar #recordStatus { white-space: normal; }
@@ -683,7 +680,7 @@ body[data-workspace="projects"][data-studio-density="compact"] .track-level-mete
 
 .track-mode[hidden] { display: none; }
 body[data-workspace="projects"] .project-timeline-head { gap: 6px; }
-body[data-workspace="projects"] .project-master input { width: 72px; }
+body[data-workspace="projects"] .project-master tl-slider { width: 96px; }
 
 /* Visual conventions only; button identity, state, labels and actions are shared. */
 .track-control-glyph { display: none; }

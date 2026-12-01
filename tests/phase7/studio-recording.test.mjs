@@ -153,16 +153,34 @@ test('an empty track you can record on shows a ready zone; other empty tracks ke
   assert.equal(shared.classes.has('ready'),false,'a shared viewer cannot arm, so no ready zone');
 });
 
-test('every track type has a post-fader meter; voice changes and removed tracks release meter connections',async()=>{
+test('every track type has a post-fader L/R meter; voice changes and removed tracks release meter connections',async()=>{
   const {TrackMeters}=await import('../../examples/wam/projects/TrackMeters.js');
-  const calls=[],levels=[],makeNode=id=>({connect(a){calls.push(['connect',id,a]);},disconnect(a){calls.push(['disconnect',id,a]);}});
-  const meters=Object.create(TrackMeters.prototype);meters.entries=new Map();
-  meters.context={state:'running',createAnalyser:()=>({getFloatTimeDomainData(samples){samples.fill(.25);},disconnect(){}})};
+  const calls=[],levels=[],taps=[],makeNode=id=>({connect(a){calls.push(['connect',id,a]);},disconnect(a){calls.push(['disconnect',id,a]);}});
+  const meters=Object.create(TrackMeters.prototype);meters.entries=new Map();let analysers=0;
+  meters.context={state:'running',
+    createGain:()=>{const tap={connect(){},disconnect(){}};taps.push(tap);return tap;},
+    createChannelSplitter:()=>({connect(){},disconnect(){}}),
+    // Left analysers read .25, right ones .5.
+    createAnalyser:()=>{const value=analysers++%2?.5:.25;return {getFloatTimeDomainData(samples){samples.fill(value);},disconnect(){}};}};
   const rows=new Map([[1,{track:{origin:'personal'}}],[2,{track:{origin:'original'}}],[3,{track:{origin:'stem',streamId:'bass'}}]]);
-  meters.timeline={rows,setLevel:(id,level)=>levels.push([id,level])};meters.player={channels:new Map([1,2,3].map(id=>[id,{pan:makeNode(id)}]))};
-  meters.update();assert.equal(meters.entries.size,3);assert.deepEqual(levels,[[1,.25],[2,.25],[3,.25]]);
-  meters.player.preview={voices:[{id:'bass',pan:makeNode('preview')}],normalizationNode:{gain:{value:2}}};levels.length=0;meters.update();assert.deepEqual(levels,[[1,0],[2,0],[3,.5]]);
+  meters.timeline={rows,setLevel:(id,left,right)=>levels.push([id,left,right])};meters.player={channels:new Map([1,2,3].map(id=>[id,{pan:makeNode(id)}]))};
+  meters.update();assert.equal(meters.entries.size,3);assert.deepEqual(levels,[[1,.25,.5],[2,.25,.5],[3,.25,.5]]);
+  // Mono inputs (armed microphone) must reach both sides: the tap up-mixes to two speaker channels.
+  assert.ok(taps.every(tap=>tap.channelCount===2&&tap.channelCountMode==='explicit'&&tap.channelInterpretation==='speakers'));
+  meters.player.preview={voices:[{id:'bass',pan:makeNode('preview')}],normalizationNode:{gain:{value:2}}};levels.length=0;meters.update();assert.deepEqual(levels,[[1,0,0],[2,0,0],[3,.5,1]]);
   rows.delete(3);meters.update();assert.equal(meters.entries.has(3),false);assert.ok(calls.some(call=>call[0]==='disconnect'&&call[1]==='preview'));
+  // The Studio master meters player.output (after the master gain), tapped once.
+  const master=[];meters.player.output=makeNode('master');meters.onMaster=(left,right)=>master.push([left,right]);
+  meters.update();meters.update();assert.deepEqual(master,[[.25,.5],[.25,.5]]);
+  assert.equal(calls.filter(call=>call[0]==='connect'&&call[1]==='master').length,1);
+});
+
+test('meter ballistics: instant rise on a −60…0 dBFS scale, 24 dB/s fall, 1.5s clip hold',async()=>{
+  const {MeterBallistics}=await import('../../examples/wam/LevelMeter.js');
+  const b=new MeterBallistics();
+  let level=b.update(.1,1,1000);assert.ok(Math.abs(level.left-2/3)<1e-9);assert.equal(level.right,1);assert.equal(level.clipping,true);
+  level=b.update(0,0,1250);assert.ok(Math.abs(level.left-(2/3-.1))<1e-9,'0.25s × 24 dB/s = 6 dB = 0.1 of the scale');assert.equal(level.clipping,true);
+  level=b.update(0,0,2600);assert.equal(level.clipping,false);
 });
 
 test('explicit monitoring survives Play, mix refresh, Pause and Record; switching it off auditions the recording',async()=>{

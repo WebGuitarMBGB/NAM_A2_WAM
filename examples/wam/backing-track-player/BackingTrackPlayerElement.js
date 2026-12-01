@@ -2,6 +2,7 @@ import {LoopAnchors} from '../ui/LoopAnchors.js';
 import {PlayAlongMp3, playAlongImportDialog, saveAudioDownload} from './PlayAlongActions.js';
 import {BackingTrackEngine} from './BackingTrackEngine.js';
 import {BackingTrackLibrary} from './BackingTrackLibrary.js';
+import {MeterBallistics, createLevelTap, readLevelTap, releaseLevelTap, showLevel} from '../LevelMeter.js';
 import '../ui/components/tl-slider.js';
 import '../ui/components/tl-checkbox.js';
 import '../ui/components/tl-button.js';
@@ -24,7 +25,7 @@ export class BackingTrackPlayerElement extends HTMLElement {
  <header id="transport">
   <div class="transport-buttons"><tl-icon-button id="stop" icon="rewind" size="sm" aria-label="Back to start"></tl-icon-button><tl-icon-button id="play" class="play" icon="play" aria-label="Play backing track"></tl-icon-button></div>
   <output id="clock" class="clock"><span id="position">0:00</span> <span class="separator">/</span> <span id="duration">0:00</span></output>
-  <label class="volume"><span>Vol</span><tl-slider><input id="volume" type="range" min="-60" max="6" step=".5" value="-12" aria-label="Backing track volume"></tl-slider></label>
+  <label class="volume"><span>Vol</span><tl-slider id="volumeFader" size="lg" meter popup="Volume"><input id="volume" type="range" min="-60" max="6" step=".5" value="-12" aria-label="Backing track volume"><span class="sr-meter" id="volumeMeter" role="meter" aria-label="Backing track level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" aria-valuetext="Silence"></span></tl-slider></label>
   <tl-button id="mute" size="sm" aria-pressed="false">Mute</tl-button>
  </header>
  <div id="status" role="status" aria-live="polite">Loading library\u2026</div>
@@ -199,7 +200,7 @@ this.$('file').addEventListener('change',()=>{const file=this.$('file').files[0]
  revealSelected(){const scroll=this.$('listScroll'),row=this.$('list').querySelector('tr[aria-selected=true]');if(!row||!scroll.clientHeight)return;const head=this.$('list').tHead.offsetHeight,top=row.offsetTop;if(top-head<scroll.scrollTop||top+row.offsetHeight>scroll.scrollTop+scroll.clientHeight)scroll.scrollTop=top-head-(scroll.clientHeight-head-row.offsetHeight)/2;}
  sync(){const e=this.engine;if(!e)return;if(!e.buffer&&!e.loading&&this.view==='track')this.setView('library');this.$('play').setAttribute('icon',e.playing?'pause':'play');this.$('play').setAttribute('aria-label',e.playing?'Pause backing track':'Play backing track');this.$('play').disabled=!!e.loading||!e.buffer;this.$('loadProgress').hidden=!e.loading;this.$('transport').classList.toggle('loading',!!e.loading);this.$('transport').setAttribute('aria-busy',String(!!e.loading));this.$('wave').inert=!!e.loading;this.$('wave').setAttribute('aria-disabled',String(!!e.loading));if(e.loading||!e.buffer)this.loopHandles?.cancel();this.$('stop').disabled=!e.buffer;
   for(const [id,value]of [['volume',e.volumeDb],['rate',e.rate],['pan',e.guitarPan],['balance',e.mix]])if(this.shadowRoot.activeElement!==this.$(id))this.$(id).value=value;
-  this.$('rate').disabled=!e.stretchReady;this.$('rateReset').disabled=!e.stretchReady||e.rate===1;this.$('rateValue').textContent=`${Math.round(e.rate*100)}%`;{const db=`${e.volumeDb.toFixed(0)} dB`;this.$('volume').title=db;this.$('volume').setAttribute('aria-valuetext',db);}this.$('panValue').textContent=Math.abs(e.guitarPan)<.01?'C':`${e.guitarPan<0?'L':'R'} ${Math.round(Math.abs(e.guitarPan)*100)}`;this.$('balanceValue').textContent=`${Math.round((1-e.mix)*100)} / ${Math.round(e.mix*100)}`;
+  this.$('rate').disabled=!e.stretchReady;this.$('rateReset').disabled=!e.stretchReady||e.rate===1;this.$('rateValue').textContent=`${Math.round(e.rate*100)}%`;{const db=`${e.volumeDb.toFixed(1)} dB`;this.$('volume').dataset.popupValue=db;this.$('volume').setAttribute('aria-valuetext',db);}this.$('panValue').textContent=Math.abs(e.guitarPan)<.01?'C':`${e.guitarPan<0?'L':'R'} ${Math.round(Math.abs(e.guitarPan)*100)}`;this.$('balanceValue').textContent=`${Math.round((1-e.mix)*100)} / ${Math.round(e.mix*100)}`;
   const {enabled, startSeconds: start, endSeconds: end} = e.loop;
   this.$('loop').setAttribute('aria-pressed', String(enabled));
   this.$('loop').disabled = !e.buffer || e.loading;
@@ -215,10 +216,12 @@ this.$('file').addEventListener('change',()=>{const file=this.$('file').files[0]
   if (!this.loopHandles?.drag?.moved) this.loopHandles?.render();
  }
  drawWave(wave){const canvas=wave.querySelector('canvas'),width=wave.clientWidth,height=wave.clientHeight;if(!width||!height)return;const dpr=globalThis.devicePixelRatio||1;canvas.width=width*dpr;canvas.height=height*dpr;const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);ctx.clearRect(0,0,width,height);const buffer=this.engine?.buffer;if(!buffer)return;const data=buffer.getChannelData(0),step=Math.ceil(data.length/width);ctx.fillStyle=getComputedStyle(this).getPropertyValue('--tl-wave').trim()||'#6f7773';ctx.globalAlpha=.55;for(let x=0;x<width;x++){let low=1,high=-1;for(let i=x*step;i<Math.min(data.length,(x+1)*step);i++){low=Math.min(low,data[i]);high=Math.max(high,data[i]);}ctx.fillRect(x,(1-high)*height/2,1,Math.max(1,(high-low)*height/2));}}
- startAnimation(){if(this.frame||!this.isConnected||this.destroyed)return;const animate=()=>{if(!document.hidden&&this.engine){const e=this.engine;this.$('position').textContent=time(e.position);this.$('duration').textContent=time(e.duration);const at=`${e.position/(e.duration||1)*100}%`;this.$('head').style.left=at;this.$('waveSeek').setAttribute('aria-valuenow',e.position.toFixed(2));}this.frame=requestAnimationFrame(animate);};this.frame=requestAnimationFrame(animate);}
+ startAnimation(){if(this.frame||!this.isConnected||this.destroyed)return;const animate=()=>{if(!document.hidden&&this.engine){const e=this.engine;this.$('position').textContent=time(e.position);this.$('duration').textContent=time(e.duration);const at=`${e.position/(e.duration||1)*100}%`;this.$('head').style.left=at;this.$('waveSeek').setAttribute('aria-valuenow',e.position.toFixed(2));this.meterBackingTrack(e);}this.frame=requestAnimationFrame(animate);};this.frame=requestAnimationFrame(animate);}
  connectedCallback(){this.appearanceChange ??= ()=>this.draw();globalThis.addEventListener('nam-appearance-change',this.appearanceChange);this.observer.observe(this.$('wave'));this.startAnimation();}
+ // The Vol fader meters the backing track after its volume (and mute), before the guitar balance.
+ meterBackingTrack(e){if(!e.outputNode)return;if(this.levelTap?.nodes[0]!==e.outputNode){if(this.levelTap)releaseLevelTap(this.levelTap);this.levelTap=createLevelTap(e.context,[e.outputNode]);this.levelBallistics=new MeterBallistics();}const [left,right]=readLevelTap(this.levelTap);showLevel(this.$('volumeFader'),this.$('volumeMeter'),this.levelBallistics,left,right);}
  disconnectedCallback(){globalThis.removeEventListener('nam-appearance-change',this.appearanceChange);this.observer.disconnect();cancelAnimationFrame(this.frame);this.frame=null;}
  getState(){return this.engine.getState();}setState(state){return this.engine.setState(state);}
- destroy(){this.destroyed=true;this.mp3?.cancel();this.disconnectedCallback();this.listeners?.abort();this.engine?.destroy();}
+ destroy(){this.destroyed=true;if(this.levelTap){releaseLevelTap(this.levelTap);this.levelTap=null;}this.mp3?.cancel();this.disconnectedCallback();this.listeners?.abort();this.engine?.destroy();}
 }
 if(!customElements.get('backing-track-player'))customElements.define('backing-track-player',BackingTrackPlayerElement);

@@ -172,7 +172,7 @@ document.querySelector('#lifecycle').onclick=async()=>{
   const liveBeforePlayDb=Number(timeline.rows.get(1).meter.getAttribute('aria-valuenow'));
   await player.play();const playing=player.playing;
   await new Promise(resolve=>setTimeout(resolve,150));meters.update();
-  const metered=parseFloat(timeline.rows.get(1).meter.style.getPropertyValue('--track-level'))>0;
+  const metered=parseFloat(timeline.rows.get(1).fader.style.getPropertyValue('--meter-l'))>0;
   const duringPlayDb=Number(timeline.rows.get(1).meter.getAttribute('aria-valuenow'));
   const playbackOnly=player.base.liveId===null&&liveBeforePlayDb>-10&&duringPlayDb<-15&&duringPlayDb>-26;
   player.pause();

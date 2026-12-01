@@ -9,6 +9,7 @@ import {LiveWaveform} from './recording/LiveWaveform.js';
 // owner reorders tracks by dragging their icon and name (or with Alt+Up/Down).
 // Dragging on the ruler draws the loop region (whole bars, Alt: exact
 // positions), shown on the ruler and across every lane; a click seeks.
+import {MeterBallistics, showLevel} from '../LevelMeter.js';
 import {formatClock, instrumentIcon, instrumentLabel, originLabel, panLabel, recordableTrack, resizeLoop, rulerBars, snapLoop, usesTrackPreset, volumeLabel} from './ProjectsModel.js';
 
 const element = (tag, className, properties = {}) => Object.assign(document.createElement(tag), {className, ...properties});
@@ -222,13 +223,11 @@ export class ProjectTimeline {
     void Promise.resolve(row.renderer.render(data)).then(() => this.setPosition(this.position));
   }
 
-  setLevel(id, peak) {
-    const row = this.rows.get(id); if (!row?.meter) return;
-    const db = peak > .00001 ? Math.max(-60, 20 * Math.log10(peak)) : -60;
-    row.meter.style.setProperty('--track-level', `${Math.min(100, Math.max(0, (db + 60) / 60 * 100))}%`);
-    row.meter.classList.toggle('clipping', peak >= 1);
-    row.meter.setAttribute('aria-valuenow', String(Math.max(-60, Math.min(0, db))));
-    row.meter.setAttribute('aria-valuetext', peak > .00001 ? `${db.toFixed(1)} dBFS` : 'Silence');
+  // Peaks (linear, L/R) at about 30Hz, drawn in the fader with meter ballistics; the hidden
+  // role="meter" keeps the raw loudest reading.
+  setLevel(id, left, right = left) {
+    const row = this.rows.get(id); if (!row?.fader) return;
+    showLevel(row.fader, row.meter, row.ballistics ??= new MeterBallistics(), left, right);
   }
 
   // Unsaved take versions shown on their track: Map of id → {options: [[value, label]], value, disabled, title}.
@@ -322,11 +321,11 @@ export class ProjectTimeline {
     badge.append(icon);
     // Icon + name. The whole header (label) drags the track to a new place (who may reorder).
     const handle = element('span', 'track-handle');
-    const meter = element('div', 'track-level-meter');
+    // The level is drawn inside the volume fader; this hidden meter carries it for assistive tech.
+    const meter = element('span', 'track-level-meter');
     meter.setAttribute('role', 'meter'); meter.setAttribute('aria-label', `Level ${track.name}`);
     meter.setAttribute('aria-valuemin', '-60'); meter.setAttribute('aria-valuemax', '0'); meter.setAttribute('aria-valuenow', '-60');
-    meter.setAttribute('aria-valuetext', 'Silence'); meter.append(element('i', 'track-level-fill'));
-    label.append(meter);
+    meter.setAttribute('aria-valuetext', 'Silence');
     const strip = element('div', 'track-strip');
     const structuralControls = [];
     const labels = []; // [control, verb]: aria-labels follow renames
@@ -397,7 +396,8 @@ export class ProjectTimeline {
     fader.className = 'track-volume';
     fader.setAttribute('size', 'lg');
     fader.setAttribute('popup', 'Volume');
-    fader.append(volume);
+    fader.toggleAttribute('meter', true);
+    fader.append(volume, meter);
 
     const pan = element('input', '', {type: 'range', min: -100, max: 100, step: 1, value: track.pan});
     labels.push([pan, 'Pan for']);
@@ -491,6 +491,6 @@ export class ProjectTimeline {
     };
     lane.append(area);
     root.append(label, lane);
-    return {root, track, editable, structuralControls, icon, name, menu, meta, modes, arm, meter, volume, pan, lane, clip, clipName, wave, note, retry, takes, takeList, labels};
+    return {root, track, editable, structuralControls, icon, name, menu, meta, modes, arm, meter, fader, volume, pan, lane, clip, clipName, wave, note, retry, takes, takeList, labels};
   }
 }

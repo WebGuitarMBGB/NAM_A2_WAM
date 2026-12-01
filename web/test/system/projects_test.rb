@@ -162,7 +162,7 @@ class ProjectsTest < ApplicationSystemTestCase
     open_project "Alice song"
     assert_equal %w[Rhythm Drums], all(".track-name").map(&:text)
     # Anywhere in the header that is not a control grabs the track; drop on the top half of Rhythm.
-    find(".track-row", text: "Drums").find(".track-level-meter").drag_to(find(".track-row", text: "Rhythm").find(".track-title-row"))
+    find(".track-row", text: "Drums").find(".track-icon").drag_to(find(".track-row", text: "Rhythm").find(".track-title-row"))
     assert_equal %w[Drums Rhythm], all(".track-name").map(&:text)
     assert_selector "#projectSaveState", text: /unsaved/i
     click_on "Save project"

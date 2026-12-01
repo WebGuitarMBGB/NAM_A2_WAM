@@ -142,9 +142,12 @@
 <tl-knob label="Pan" size="sm"><input type="range" min="-1" max="1" step="0.01" value="0" aria-label="Pan"><output slot="value">C</output></tl-knob>
 <tl-knob label="Pan" size="sm" arc popup="Pan"><input type="range" min="-100" max="100" value="35" aria-label="Pan (arc)"></tl-knob>
 <tl-knob label="Mix" disabled><input type="range" min="0" max="100" value="30" aria-label="Mix"></tl-knob>`],
-      ['tl-slider', 'Horizontal fader around a native range input (id, value, oninput kept). Click/drag, shift = fine, arrows when focused; bipolar fills from centre', `<tl-slider style="width:220px"><input type="range" min="-60" max="6" step=".5" value="-12" aria-label="Volume"></tl-slider>
+      ['tl-slider', 'Horizontal fader around a native range input (id, value, oninput kept). Click/drag, shift = fine, arrows when focused; bipolar fills from centre; meter draws a live L/R level under the thumb (setLevels)', `<tl-slider style="width:220px"><input type="range" min="-60" max="6" step=".5" value="-12" aria-label="Volume"></tl-slider>
 <tl-slider bipolar style="width:220px"><input type="range" min="-1" max="1" step=".01" value="-.35" aria-label="Pan"></tl-slider>
-<tl-slider style="width:220px"><input type="range" min="0" max="1" step=".01" value=".4" disabled aria-label="Disabled"></tl-slider>`],
+<tl-slider style="width:220px"><input type="range" min="0" max="1" step=".01" value=".4" disabled aria-label="Disabled"></tl-slider>
+<tl-slider class="sg-metered" size="lg" meter popup="Volume" style="width:220px"><input type="range" min="0" max="100" value="80" aria-label="Volume (metered)"></tl-slider>
+<tl-slider class="sg-metered" size="lg" meter popup="Volume" style="width:220px" data-clip><input type="range" min="0" max="100" value="95" aria-label="Volume (metered, clipping)"></tl-slider>
+<tl-slider class="sg-metered" meter style="width:220px"><input type="range" min="0" max="100" value="100" aria-label="Master (metered)"></tl-slider>`],
       ['tl-checkbox', 'Skins a native checkbox (id, checked, onchange, label kept); variant="switch" for on/off options', `<label class="sg-check"><tl-checkbox><input type="checkbox" checked></tl-checkbox> EQ enabled</label>
 <label class="sg-check"><tl-checkbox><input type="checkbox"></tl-checkbox> Bypass</label>
 <label class="sg-check"><tl-checkbox variant="switch"><input type="checkbox" checked></tl-checkbox> Loop</label>
@@ -206,6 +209,9 @@
     document.getElementById('demos').addEventListener('change', e => console.log('[styleguide] change', e.target.localName, e.target.checked));
     const live = document.getElementById('sgLiveMeter');
     if (live) { const t0 = performance.now(); const tick = t => { const x = (t - t0) / 1000; live.style.setProperty('--meter-level', (.55 + .35 * Math.sin(x * 2.1) * Math.sin(x * .7)).toFixed(3)); live.style.setProperty('--meter-level-r', (.5 + .35 * Math.sin(x * 1.7 + 1)).toFixed(3)); requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+    // Metered faders: a fake post-fader signal that follows the thumb (setLevels takes track fractions).
+    const metered = [...document.querySelectorAll('.sg-metered')];
+    if (metered.length) { const t0 = performance.now(); const tick = t => { const x = (t - t0) / 1000; for (const [i, s] of metered.entries()) { const r = s.ratio?.() ?? 0; if (s.hasAttribute('data-clip')) s.setLevels(1, .97, true); else s.setLevels(r * (.8 + .18 * Math.sin(x * 2.3 + i)), r * (.78 + .2 * Math.sin(x * 1.9 + i + 1))); } requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
     document.getElementById('spaceList').append(...tokens.filter(([n]) => n.startsWith('--tl-space-')).map(([n, v]) => el('div', {className: 'sg-row'}, el('code', {textContent: `${n} · ${v}`}), el('div', {className: 'sg-space', style: `width:var(${n})`}))));
   </script>
 </body>
