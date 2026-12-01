@@ -84,8 +84,10 @@ jobs:
         run: npm test
 
       # ffprobe checks uploaded audio (YouTube import), as in the Dockerfile.
+      # A static build in seconds instead of ~40 s of apt. Pinned to the commit
+      # that moved it to Node 24: the last tag, v3.1, still runs on Node 20.
       - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        uses: FedericoCarboni/setup-ffmpeg@8073ccb51e517ed576e6871c7f2360c6de4ebb7c
 
       - name: Run the Rails tests
         working-directory: web
