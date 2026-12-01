@@ -7,9 +7,10 @@ device. Visitors who do not sign in can play with the whole rack and load
 Factory presets, but saving a preset needs an account: Save and New preset
 open the sign-in dialog, then save the sound on screen. Unsaved changes are
 kept as a draft in the browser (one per account, plus one for guests), so a
-reload does not lose them. Guest favorites and preferences stay in the
-browser until imported after sign-in; presets are no longer stored there
-(the rack deletes the old `nam-a2-wam-presets` database).
+reload does not lose them. Guest NAM/IR favorites stay in the browser until
+imported after sign-in (offered once per account, local copies kept). Guest
+song presets and Play along settings stay in that browser only. Presets are no
+longer stored there (the rack deletes the old `nam-a2-wam-presets` database).
 
 ## How it fits together
 
