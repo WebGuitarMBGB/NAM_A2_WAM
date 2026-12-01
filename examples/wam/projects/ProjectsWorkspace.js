@@ -26,6 +26,7 @@ import {StudioMixExporter, exportRange, mixExportAvailability, mixExportName} fr
 import {SeparationPersistence} from './SeparationPersistence.js';
 import {StudioSeparationView} from './StudioSeparationView.js';
 import {separationSources} from './StudioSeparation.js';
+import {TabAlignPanel} from './tab-align/TabAlignPanel.js';
 import {ProjectTimeline} from './ProjectTimeline.js';
 import {BPM_RANGE, INSTRUMENTS, barBeat, clampBpm, defaultTrackName, describeProject, formatClock, projectTrackCount, timelineTracks,
   initials, instrumentLabel, originLabel, liveTrackId, loopAround, loopFromBars, loopLabel, loopToBars, moveTrack, rememberLoop, rememberedLoop, nameFromFile, orderChanged, peopleWithAccess, shareSummary, plural, presetValue, timelineLength, toggleMonitoring,
@@ -185,6 +186,7 @@ export class ProjectsWorkspace extends EventTarget {
       const fader = this.$('projectMasterFader'), meter = this.$('projectMasterMeter'), ballistics = new MeterBallistics();
       if (fader && meter) this.trackMeters.onMaster = (left, right) => showLevel(fader, meter, ballistics, left, right);
     }
+    this.tabAlign = new TabAlignPanel({workspace: this, player, root, report});
     account?.addEventListener('change', () => this.load());
   }
 
@@ -1152,6 +1154,8 @@ export class ProjectsWorkspace extends EventTarget {
     this.separationView?.flushWaves();
     this.separationView?.render();
     this.recording?.render();
+    this.tabAlign?.onProjectChange(this.project);
+    this.tabAlign?.renderState();
   }
 
   // The player follows the open project's tracks and mix; lanes wait for their audio.

@@ -1,0 +1,454 @@
+/* Studio Tablature & Alignment panel (TA1 + TA2) */
+
+.studio-timeline-split {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.studio-timeline-split.has-tab-panel {
+  gap: 0;
+}
+
+@media (min-width: 1180px) {
+  .studio-timeline-split.has-tab-panel:not(.tab-panel-expanded) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(420px, 46%);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .studio-timeline-split.has-tab-panel:not(.tab-panel-expanded) .project-track-viewport {
+    min-height: 0;
+    height: 100%;
+  }
+  .studio-timeline-split.has-tab-panel:not(.tab-panel-expanded) .tab-align-panel {
+    border-top: 0;
+    border-left: 1px solid var(--tl-border);
+    max-height: none;
+    min-height: 0;
+    height: 100%;
+  }
+}
+
+@media (max-width: 1179px) {
+  .studio-timeline-split.has-tab-panel:not(.tab-panel-expanded) .project-track-viewport {
+    flex: 1 1 48%;
+    min-height: 160px;
+  }
+  .studio-timeline-split.has-tab-panel:not(.tab-panel-expanded) .tab-align-panel {
+    flex: 1 1 52%;
+    min-height: 220px;
+    max-height: none;
+  }
+}
+
+.studio-timeline-split.tab-panel-expanded .project-track-viewport {
+  display: none;
+}
+
+.studio-timeline-split.tab-panel-expanded .tab-align-panel {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+}
+
+.tab-align-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 360px;
+  max-height: 70vh;
+  background: var(--tl-surface-2);
+  border-top: 1px solid var(--tl-border);
+  color: var(--tl-text);
+}
+
+.tab-align-panel[hidden] {
+  display: none;
+}
+
+.tab-align-panel.is-expanded {
+  max-height: 76vh;
+  min-height: 460px;
+}
+
+.tab-align-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--tl-surface-4);
+  border-bottom: 1px solid var(--tl-border-subtle);
+}
+
+.tab-align-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tab-align-title {
+  font-size: var(--tl-fs-sm, 13px);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.tab-align-status {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--tl-surface-3);
+  border: 1px solid var(--tl-border-subtle);
+  color: var(--tl-text-muted);
+  white-space: nowrap;
+}
+
+.tab-align-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tab-align-btn {
+  appearance: none;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--tl-radius-sm, 6px);
+  border: 1px solid var(--tl-border);
+  background: var(--tl-surface-3);
+  color: var(--tl-text);
+  cursor: pointer;
+}
+
+.tab-align-btn:hover {
+  border-color: var(--tl-accent);
+}
+
+.tab-align-btn.is-active {
+  border-color: var(--tl-accent);
+  background: var(--tl-accent-tint);
+}
+
+.tab-align-btn-primary {
+  background: var(--tl-accent);
+  border-color: var(--tl-accent);
+  color: #111;
+  font-weight: 600;
+}
+
+.tab-align-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--tl-text-muted);
+  padding: 0 7px;
+}
+
+.tab-align-error {
+  padding: 8px 12px;
+  font-size: 12px;
+  background: rgba(220, 60, 60, 0.14);
+  border-bottom: 1px solid rgba(220, 60, 60, 0.45);
+  color: #ffb3b3;
+}
+
+.tab-align-live-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--tl-surface-1);
+  border-bottom: 1px solid var(--tl-border-subtle);
+}
+
+.tab-align-live-progress[hidden] {
+  display: none;
+}
+
+.tab-align-error[hidden] {
+  display: none;
+}
+
+.tab-align-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--tl-surface-1);
+  border-bottom: 1px solid var(--tl-border-subtle);
+}
+
+.tab-align-toolbar[hidden] {
+  display: none;
+}
+
+.tab-align-tracks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.tab-align-track-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--tl-border);
+  background: var(--tl-surface-2);
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tab-align-track-pill input {
+  margin: 0;
+  accent-color: var(--tl-accent);
+}
+
+.tab-align-track-name {
+  font-weight: 600;
+}
+
+.tab-align-track-meta {
+  color: var(--tl-text-muted);
+  font-size: 10px;
+}
+
+.tab-align-view-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tab-align-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--tl-text-muted);
+}
+
+.tab-align-control select,
+.tab-align-control input,
+.tab-align-field input {
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--tl-border);
+  background: var(--tl-surface-3);
+  color: var(--tl-text);
+}
+
+.tab-align-drawer {
+  padding: 10px 12px;
+  background: var(--tl-surface-1);
+  border-bottom: 1px solid var(--tl-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tab-align-drawer[hidden] {
+  display: none;
+}
+
+.tab-align-anchors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tab-align-anchor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tab-align-anchor-label {
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 62px;
+}
+
+.tab-align-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--tl-text-muted);
+}
+
+.tab-align-field input {
+  width: 64px;
+}
+
+.tab-align-drawer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tab-align-feedback {
+  margin: 0;
+  font-size: 11px;
+  color: var(--tl-text-muted);
+}
+
+.tab-align-feedback.is-error {
+  color: #ff9c9c;
+}
+
+.tab-align-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tab-align-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tab-align-sublabel {
+  font-size: 11px;
+  color: var(--tl-text-muted);
+}
+
+.tab-align-progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--tl-accent);
+}
+
+.tab-align-progress[hidden] {
+  display: none;
+}
+
+.tab-align-grid-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--tl-radius-sm, 6px);
+  background: var(--tl-surface-2);
+  border: 1px solid var(--tl-border-subtle);
+}
+
+.tab-align-grid-controls[hidden] {
+  display: none;
+}
+
+.tab-align-grid-summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tl-text);
+}
+
+.tab-align-manual-details {
+  border-top: 1px solid var(--tl-border-subtle);
+  padding-top: 8px;
+  font-size: 11px;
+}
+
+.tab-align-manual-details > summary {
+  cursor: pointer;
+  color: var(--tl-text-muted);
+  font-weight: 500;
+  user-select: none;
+}
+
+.tab-align-manual-details[open] > summary {
+  margin-bottom: 8px;
+}
+
+.tab-align-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: auto;
+  background: #ffffff;
+  color: #16181d;
+  min-height: 240px;
+}
+
+.tab-align-surface {
+  min-height: 100%;
+  padding: 8px 10px 16px;
+}
+
+.tab-align-surface[hidden] {
+  display: none;
+}
+
+.tab-align-empty {
+  padding: 28px 18px;
+  text-align: center;
+  color: #3d4350;
+  font-size: 13px;
+}
+
+.tab-align-empty[hidden] {
+  display: none;
+}
+
+.tab-align-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--tl-text-muted);
+}
+
+.tab-align-empty .tab-align-hint {
+  color: #5b6374;
+}
+
+.tab-align-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  font-size: 11px;
+  color: var(--tl-text-muted);
+  background: var(--tl-surface-4);
+  border-top: 1px solid var(--tl-border-subtle);
+}
+
+/* alphaTab cursor and active note highlighting */
+.tab-align-surface .at-cursor-bar {
+  background: rgba(245, 166, 35, 0.14);
+}
+
+.tab-align-surface .at-cursor-beat {
+  background: rgba(235, 94, 40, 0.85);
+  width: 3px;
+}
+
+.tab-align-surface .at-highlight * {
+  fill: #d94e1f;
+  stroke: #d94e1f;
+}
+
+.tab-align-surface .at-selection div {
+  background: rgba(64, 130, 240, 0.16);
+}

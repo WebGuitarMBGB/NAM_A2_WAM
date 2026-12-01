@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./ui/components.css">
   <link rel="stylesheet" href="./host.css">
   <link rel="stylesheet" href="./fx-chain.css">
+  <link rel="stylesheet" href="./projects/tab-align/tab-align.css">
 </head>
 <body>
   <div class="host-shell">
@@ -113,6 +114,7 @@
           </div>
         </div>
         <div class="preset-header-actions projects-header-actions">
+          <tl-button id="projectTablature" size="sm" hidden>Tablature</tl-button>
           <tl-button id="projectImport" size="sm" icon="audio" aria-haspopup="dialog">Import audio</tl-button>
           <tl-button id="projectNew" size="sm" variant="primary" icon="plus" aria-haspopup="dialog">New project</tl-button>
           <tl-button id="projectShare" icon="share" aria-haspopup="dialog" hidden>Share</tl-button>
@@ -203,6 +205,7 @@
               <p id="recordCalibrationStatus" class="host-help" role="status"></p>
               <p class="host-help">Choose your input and channel in Audio devices / Play. Calibration requires a physical output-to-input cable and measures the round trip. A saved measurement must match the interface and buffer settings.</p>
             </div>
+          <div class="studio-timeline-split" id="studioTimelineSplit">
           <div class="project-track-viewport" id="projectTrackViewport" role="region" aria-label="Tracks and timeline" tabindex="0">
           <div class="project-timeline-body">
           <div class="project-ruler-row"><div class="project-ruler-head"><tl-button id="projectAddTrack" size="sm" variant="ghost" icon="plus" aria-haspopup="dialog" hidden>Add track</tl-button></div><div class="project-ruler-track"><div class="project-ruler" id="projectRuler" aria-label="Timeline and A/B loop"></div></div></div>
@@ -211,7 +214,9 @@
           </div>
           <div class="project-tracks-empty" id="projectTracksEmpty" hidden><h3>No tracks yet</h3><p id="projectTracksEmptyText"></p><div class="project-tracks-empty-actions" id="projectTracksEmptyActions"><tl-button id="projectEmptyAddTrack" variant="primary" icon="plus" aria-haspopup="dialog">Add track</tl-button><tl-button id="projectEmptyImport" icon="audio" aria-haspopup="dialog">Import audio</tl-button></div></div>
           </div>
+          </div>
         </section>
+        <section id="studioTabPanel" aria-label="Tablature Guitar Pro" hidden></section>
       </div>
     </main>
 

@@ -1,0 +1,15 @@
+{
+  "schema": "fretwork.tab-align-baseline",
+  "version": 1,
+  "updatedAt": "2026-12-01T14:27:23.934Z",
+  "songs": {
+    "synthetic-groove": {
+      "medianMs": 0,
+      "p95Ms": 0,
+      "maxMs": 0,
+      "pct75": 100,
+      "startBar": 1,
+      "endBar": 4
+    }
+  }
+}

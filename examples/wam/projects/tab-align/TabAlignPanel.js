@@ -1,0 +1,1473 @@
+// Studio Tablature & Alignment panel (TA1 + TA2 + TA3).
+// Experimental feature gated by ?tabAlign=1.
+import {isTabAlignEnabled, TAB_FILE_ACCEPT, sha256Hex} from './TabAlignFeature.js';
+import {createDefaultAnchors, describeScore, tickRangeToAudioLoop, toAlphaTabSyncPoints} from './TabScoreModel.js';
+import {TabExternalSync} from './TabExternalSync.js';
+import {
+  BEAT_THIS_MAX_DURATION_SEC,
+  buildReferenceMix,
+  clampExcerptRange,
+  discoverStudioAudioSources,
+} from './TabStemAudio.js';
+import {buildGridSyncProposal, TabBeatThisAdapter, TabGridClickPreview} from './TabBeatGrid.js';
+import {extractPlayedBars, extractScoreBarFeatures} from './TabScoreFeatures.js';
+import {TabAlignWorkerClient} from './TabAlignWorkerClient.js';
+import {deserializeAlignmentMap, serializeAlignmentMap} from './TabAlignSerialization.js';
+
+const VENDOR_BASE = new URL('./vendor/alphatab/', import.meta.url);
+const ALPHATAB_MODULE_URL = new URL('alphaTab.min.mjs', VENDOR_BASE).href;
+const ALPHATAB_FONT_DIR = new URL('font/', VENDOR_BASE).href;
+
+let alphaTabPromise = null;
+function loadAlphaTab() {
+  if (!alphaTabPromise) alphaTabPromise = import(ALPHATAB_MODULE_URL);
+  return alphaTabPromise;
+}
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'className') node.className = v;
+    else if (k === 'dataset') Object.assign(node.dataset, v);
+    else if (k.startsWith('aria')) node.setAttribute(k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`), String(v));
+    else if (k in node) node[k] = v;
+    else node.setAttribute(k, String(v));
+  }
+  for (const child of children) {
+    if (child == null) continue;
+    node.append(typeof child === 'string' ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
+function formatSeconds(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  const mins = Math.floor(s / 60);
+  const rem = (s % 60).toFixed(2).padStart(5, '0');
+  return `${String(mins).padStart(2, '0')}:${rem}`;
+}
+
+function formatProgressMessage(p) {
+  if (!p) return '';
+  if (p.state === 'window-start') {
+    return p.windowCount > 1
+      ? `Analyse Beat This! — fenêtre ${p.windowIndex}/${p.windowCount} (${Math.round(p.startSec)}–${Math.round(p.endSec)} s)…`
+      : `Analyse Beat This! (${Math.round(p.startSec)}–${Math.round(p.endSec)} s)…`;
+  }
+  if (p.state === 'preparing-audio') return 'Préparation audio (extraction et rééchantillonnage 22 050 Hz)…';
+  if (p.state === 'downloading') {
+    const pct = p.total ? Math.min(100, Math.round((p.received / p.total) * 100)) : null;
+    return pct === null ? 'Téléchargement du modèle Beat This!…' : `Téléchargement Beat This! · ${pct} %`;
+  }
+  if (p.state === 'verifying') return 'Vérification SHA-256 du modèle Beat This!…';
+  if (p.state === 'saving') return 'Mise en cache locale du modèle…';
+  if (p.state === 'checking') return 'Vérification du cache Beat This!…';
+  if (p.state === 'features') {
+    const pct = Number.isFinite(p.fraction) ? Math.round(p.fraction * 100) : null;
+    return pct === null ? 'Extraction Mel (22 050 Hz / FFT 1024)…' : `Extraction Mel · ${pct} %`;
+  }
+  if (p.state === 'preparingGraph') return `Préparation du graphe (${p.backend || 'wasm'})…`;
+  if (p.state === 'initializing') return `Initialisation ONNX (${p.backend || 'wasm'})…`;
+  if (p.state === 'processing') return `Détection des temps Beat This! (fenêtre ${p.window}/${p.windows})…`;
+  if (p.state === 'parity') return `Contrôle numérique WebGPU (fenêtre ${p.window}/${p.windows})…`;
+  if (p.state === 'audio-features') return 'Extraction basse / batterie (FFT, chroma, bandes percussion)…';
+  if (p.state === 'dtw-align') return 'Alignement Subsequence DTW (mesures + reprises)…';
+  return String(p.state || 'Analyse en cours…');
+}
+
+export class TabAlignPanel {
+  constructor({
+    workspace,
+    player,
+    root = document,
+    location = globalThis.location,
+    report = () => {},
+    loadAlphaTabModule = loadAlphaTab,
+    beatThisAdapter = null,
+  }) {
+    this.workspace = workspace;
+    this.player = player;
+    this.root = root;
+    this.report = report;
+    this.loadAlphaTabModule = loadAlphaTabModule;
+    this.enabled = isTabAlignEnabled(location);
+
+    this.open = false;
+    this.expanded = false;
+    this.alignmentDrawerOpen = false;
+    this.alphaTab = null;
+    this.api = null;
+    this.score = null;
+    this.scoreInfo = null;
+    this.selectedTrackIndices = new Set();
+    this.anchors = createDefaultAnchors(8, 0);
+    this.globalOffsetMs = 0;
+    this.syncApplied = false;
+    this.currentProjectId = null;
+    this.zoom = 1.0;
+    this.staveProfileKey = 'Default';
+    this.destroyed = false;
+
+    // TA3 Beat This! state
+    this.discoveredSources = {sources: [], drums: null, bass: null, mix: null};
+    this.modelStatus = 'unknown'; // 'unknown' | 'missing' | 'installed'
+    this.analysisBusy = false;
+    this.beatGridRaw = null;
+    this.beatGridProposal = null;
+    this.gridMultiplier = 1;
+    this.gridBeatShift = 0;
+    this.gridStartBar = 1;
+
+    // TA4 / TA5 DTW & serialization state
+    this.playedBars = [];
+    this.dtwResult = null;
+    this.selectedCandidateIndex = 0;
+    this.lockedAnchor = null;
+    this.activeSyncPoints = [];
+    this.currentWindowProgress = {index: 1, count: 1};
+
+    this.toggleButton = root.getElementById?.('projectTablature') ?? null;
+    this.panelEl = root.getElementById?.('studioTabPanel') ?? null;
+    this.timelineEl = root.getElementById?.('projectTimeline') ?? null;
+    this.tracksCanvasEl = root.getElementById?.('tracksCanvas') ?? null;
+    this.splitHostEl = root.getElementById?.('studioTimelineSplit') ?? null;
+
+    if (!this.enabled || !this.panelEl) {
+      if (this.toggleButton) this.toggleButton.hidden = true;
+      if (this.panelEl) this.panelEl.hidden = true;
+      return;
+    }
+
+    this.gridClick = new TabGridClickPreview({context: this.player?.context ?? null, player: this.player});
+    this.beatThis = beatThisAdapter ?? new TabBeatThisAdapter({
+      onProgress: (p) => this.handleBeatThisProgress(p),
+    });
+    this.dtwWorker = new TabAlignWorkerClient({
+      onProgress: (p) => this.handleBeatThisProgress(p),
+    });
+
+    this.sync = new TabExternalSync({
+      player: this.player,
+      isVisible: () => this.open && !this.destroyed,
+      onTick: (sec) => {
+        this.updateClockReadout(sec);
+        this.gridClick?.onAudioPosition(sec);
+      },
+    });
+
+    this.buildDom();
+    this.bindHeaderButton();
+    this.renderState();
+  }
+
+  bindHeaderButton() {
+    if (!this.toggleButton) return;
+    this.toggleButton.hidden = false;
+    this.toggleButton.setAttribute('aria-expanded', 'false');
+    this.toggleButton.onclick = () => this.setOpen(!this.open);
+  }
+
+  buildDom() {
+    this.panelEl.replaceChildren();
+    this.panelEl.classList.add('tab-align-panel');
+
+    this.fileInput = el('input', {
+      type: 'file',
+      accept: TAB_FILE_ACCEPT,
+      hidden: true,
+      id: 'tabAlignFileInput',
+    });
+    this.fileInput.addEventListener('change', () => {
+      const file = this.fileInput.files?.[0];
+      this.fileInput.value = '';
+      if (file) void this.loadFile(file);
+    });
+
+    this.titleEl = el('strong', {className: 'tab-align-title', id: 'tabAlignFileName'}, 'Tablature Guitar Pro');
+    this.statusBadge = el('span', {className: 'tab-align-status', id: 'tabAlignStatus', role: 'status'}, 'Aucune partition');
+
+    this.loadBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn',
+      id: 'tabAlignLoadBtn',
+    }, 'Charger GP');
+    this.loadBtn.onclick = () => this.fileInput.click();
+
+    this.quickAlignBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn tab-align-btn-primary',
+      id: 'tabAlignQuickBtn',
+      title: 'Aligner automatiquement toute la partition avec les pistes audio Studio',
+    }, 'Aligner');
+    this.quickAlignBtn.onclick = () => void this.runAutoAlign();
+
+    this.alignToggleBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn',
+      id: 'tabAlignDrawerBtn',
+      ariaExpanded: 'false',
+    }, 'Options');
+    this.alignToggleBtn.onclick = () => this.setAlignmentDrawerOpen(!this.alignmentDrawerOpen);
+
+    this.expandBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn',
+      id: 'tabAlignExpandBtn',
+      ariaPressed: 'false',
+      title: 'Agrandir la partition en conservant le transport Studio',
+    }, 'Agrandir');
+    this.expandBtn.onclick = () => this.setExpanded(!this.expanded);
+
+    this.closeBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn tab-align-btn-ghost',
+      id: 'tabAlignCloseBtn',
+      ariaLabel: 'Fermer le panneau Tablature',
+      title: 'Fermer',
+    }, '✕');
+    this.closeBtn.onclick = () => this.setOpen(false);
+
+    const header = el('header', {className: 'tab-align-header'},
+      el('div', {className: 'tab-align-heading'}, this.titleEl, this.statusBadge),
+      el('div', {className: 'tab-align-actions'},
+        this.loadBtn,
+        this.quickAlignBtn,
+        this.alignToggleBtn,
+        this.expandBtn,
+        this.closeBtn,
+      ),
+    );
+
+    // Compact live progress strip (visible during alignment even when Options drawer is closed)
+    this.liveProgressText = el('span', {className: 'tab-align-feedback', role: 'status'});
+    this.liveProgressBar = el('progress', {className: 'tab-align-progress', max: '100', value: '0'});
+    this.liveCancelBtn = el('button', {type: 'button', className: 'tab-align-btn'}, 'Annuler');
+    this.liveCancelBtn.onclick = () => this.cancelBeatThisAnalysis();
+    this.liveProgressStrip = el('div', {className: 'tab-align-live-progress', hidden: true},
+      el('div', {className: 'tab-align-row'}, this.liveProgressText, this.liveCancelBtn),
+      this.liveProgressBar,
+    );
+
+    this.errorBanner = el('div', {className: 'tab-align-error', id: 'tabAlignError', role: 'alert', hidden: true});
+
+    this.tracksListEl = el('div', {className: 'tab-align-tracks', id: 'tabAlignTracks', role: 'group', ariaLabel: 'Pistes Guitar Pro'});
+
+    this.zoomSelect = el('select', {id: 'tabAlignZoom', ariaLabel: 'Zoom partition'},
+      ...[0.65, 0.8, 0.9, 1.0, 1.15, 1.3, 1.5].map((z) =>
+        el('option', {value: String(z), selected: z === 1.0}, `${Math.round(z * 100)} %`)),
+    );
+    this.zoomSelect.onchange = () => this.setZoom(Number(this.zoomSelect.value));
+
+    this.profileSelect = el('select', {id: 'tabAlignProfile', ariaLabel: 'Affichage portée et tablature'},
+      el('option', {value: 'Default', selected: true}, 'Auto'),
+      el('option', {value: 'ScoreTab'}, 'Tab + Portée'),
+      el('option', {value: 'Tab'}, 'Tablature'),
+      el('option', {value: 'Score'}, 'Portée'),
+    );
+    this.profileSelect.onchange = () => this.setStaveProfile(this.profileSelect.value);
+
+    this.toolbarEl = el('div', {className: 'tab-align-toolbar', hidden: true},
+      this.tracksListEl,
+      el('div', {className: 'tab-align-view-controls'},
+        el('label', {className: 'tab-align-control'}, el('span', {}, 'Affichage'), this.profileSelect),
+        el('label', {className: 'tab-align-control'}, el('span', {}, 'Zoom'), this.zoomSelect),
+      ),
+    );
+
+    this.alignDrawer = el('section', {className: 'tab-align-drawer', id: 'tabAlignDrawer', hidden: true, ariaLabel: 'Alignement audio et tablature'});
+    this.buildAlignmentDrawer();
+
+    this.emptyStateEl = el('div', {className: 'tab-align-empty', id: 'tabAlignEmpty'},
+      el('p', {}, 'Chargez un fichier Guitar Pro (.gp, .gp3–.gp8, .gpx) pour afficher la partition et la synchroniser avec le lecteur Studio.'),
+      el('p', {className: 'tab-align-hint'}, 'La visibilité des pistes GP est indépendante des commandes Mute/Solo du mixeur Studio.'),
+    );
+
+    this.noTracksStateEl = el('div', {className: 'tab-align-empty', id: 'tabAlignNoTracks', hidden: true},
+      el('p', {}, 'Aucune piste Guitar Pro sélectionnée. Cochez une ou plusieurs pistes ci-dessus pour réafficher la partition.'),
+    );
+
+    this.scoreSurfaceEl = el('div', {className: 'tab-align-surface', id: 'tabAlignSurface'});
+    this.scoreViewportEl = el('div', {className: 'tab-align-viewport', id: 'tabScoreViewport'},
+      this.emptyStateEl,
+      this.noTracksStateEl,
+      this.scoreSurfaceEl,
+    );
+
+    this.clockReadoutEl = el('span', {className: 'tab-align-diag-item', id: 'tabAlignClock'}, 'Audio : 00:00.00');
+    this.beatReadoutEl = el('span', {className: 'tab-align-diag-item', id: 'tabAlignBeat'}, 'Position : —');
+    const footer = el('footer', {className: 'tab-align-footer'},
+      this.clockReadoutEl,
+      this.beatReadoutEl,
+    );
+
+    this.panelEl.append(
+      this.fileInput,
+      header,
+      this.liveProgressStrip,
+      this.errorBanner,
+      this.toolbarEl,
+      this.alignDrawer,
+      this.scoreViewportEl,
+      footer,
+    );
+  }
+
+  setAlignmentDrawerOpen(open) {
+    this.alignmentDrawerOpen = Boolean(open);
+    this.alignDrawer.hidden = !this.alignmentDrawerOpen;
+    this.alignToggleBtn.setAttribute('aria-expanded', String(this.alignmentDrawerOpen));
+    this.alignToggleBtn.classList.toggle('is-active', this.alignmentDrawerOpen);
+    if (this.alignmentDrawerOpen) {
+      this.refreshAudioSources();
+      if (this.modelStatus === 'unknown') void this.checkBeatThisModelStatus();
+    }
+  }
+
+  buildAlignmentDrawer() {
+    // --- TA3: Beat This! stem adapter & grid preview ---
+    this.signalModeSelect = el('select', {id: 'tabAlignSignalMode', ariaLabel: 'Signal analysé par Beat This!'},
+      el('option', {value: 'drums+bass', selected: true}, 'Batterie + Basse (65/35)'),
+      el('option', {value: 'drums'}, 'Batterie seule'),
+      el('option', {value: 'mix'}, 'Mix original'),
+    );
+    this.drumsSourceSelect = el('select', {id: 'tabAlignDrumsSource', ariaLabel: 'Stem batterie'});
+    this.bassSourceSelect = el('select', {id: 'tabAlignBassSource', ariaLabel: 'Stem basse'});
+    this.backendSelect = el('select', {id: 'tabAlignBackend', ariaLabel: 'Moteur d’inférence Beat This!'},
+      el('option', {value: 'wasm', selected: true}, 'CPU / WASM'),
+      el('option', {value: 'webgpu'}, 'WebGPU (parité)'),
+    );
+
+    this.rangeScopeSelect = el('select', {id: 'tabAlignRangeScope', ariaLabel: 'Portée de l’analyse'},
+      el('option', {value: 'full', selected: true}, 'Morceau entier'),
+      el('option', {value: 'custom'}, 'Extrait (Début–Fin)'),
+    );
+    this.rangeScopeSelect.onchange = () => {
+      const custom = this.rangeScopeSelect.value === 'custom';
+      this.rangeStartInput.disabled = !custom;
+      this.rangeEndInput.disabled = !custom;
+    };
+
+    this.rangeStartInput = el('input', {
+      type: 'number', id: 'tabAlignRangeStart', min: '0', step: '0.5', value: '0', disabled: true, ariaLabel: 'Début extrait en secondes',
+    });
+    this.rangeEndInput = el('input', {
+      type: 'number', id: 'tabAlignRangeEnd', min: '1', step: '0.5', value: '45', disabled: true, ariaLabel: 'Fin extrait en secondes',
+    });
+    this.startBarInput = el('input', {
+      type: 'number', id: 'tabAlignStartBar', min: '1', step: '1', value: '1', ariaLabel: 'Mesure GP de départ',
+    });
+    this.startBarInput.onchange = () => {
+      this.gridStartBar = Math.max(1, Math.round(Number(this.startBarInput.value) || 1));
+      if (this.beatGridRaw) this.recomputeGridProposal();
+    };
+
+    const useLoopBtn = el('button', {
+      type: 'button', className: 'tab-align-btn', id: 'tabAlignUseLoopBtn', title: 'Copier la boucle A/B de Studio',
+    }, 'Boucle A/B');
+    useLoopBtn.onclick = () => this.applyLoopToRange();
+
+    const refreshSourcesBtn = el('button', {
+      type: 'button', className: 'tab-align-btn tab-align-btn-ghost', title: 'Actualiser la liste des pistes audio',
+    }, '↻');
+    refreshSourcesBtn.onclick = () => this.refreshAudioSources();
+
+    this.installModelBtn = el('button', {
+      type: 'button', className: 'tab-align-btn', id: 'tabAlignInstallModelBtn', hidden: true,
+    }, 'Télécharger Beat This! (190 Mo)');
+    this.installModelBtn.onclick = () => void this.installBeatThisModel();
+
+    this.analyseBtn = el('button', {
+      type: 'button', className: 'tab-align-btn', id: 'tabAlignAnalyseBtn',
+    }, 'Détecter les temps');
+    this.analyseBtn.onclick = () => void this.runBeatThisAnalysis();
+
+    this.alignDtwBtn = el('button', {
+      type: 'button', className: 'tab-align-btn tab-align-btn-primary', id: 'tabAlignDtwBtn',
+      title: 'Détecter les temps puis aligner automatiquement la partition via DTW basse+batterie (avec reprises)',
+    }, 'Aligner (DTW)');
+    this.alignDtwBtn.onclick = () => void this.runDtwAlignment();
+
+    this.cancelAnalyseBtn = el('button', {
+      type: 'button', className: 'tab-align-btn', id: 'tabAlignCancelBtn', hidden: true,
+    }, 'Annuler');
+    this.cancelAnalyseBtn.onclick = () => this.cancelBeatThisAnalysis();
+
+    this.beatProgressEl = el('progress', {className: 'tab-align-progress', max: '100', value: '0', hidden: true});
+    this.beatStatusEl = el('p', {className: 'tab-align-feedback', id: 'tabAlignBeatStatus', role: 'status'});
+
+    // Grid corrections & preview click (shown once Beat This! has produced a grid)
+    this.gridSummaryEl = el('span', {className: 'tab-align-grid-summary', id: 'tabAlignGridSummary'});
+
+    this.multButtons = [0.5, 1, 2].map((mult) => {
+      const btn = el('button', {
+        type: 'button',
+        className: `tab-align-btn${mult === 1 ? ' is-active' : ''}`,
+        dataset: {mult: String(mult)},
+      }, mult === 0.5 ? '÷2' : mult === 2 ? '×2' : '×1');
+      btn.onclick = () => {
+        this.gridMultiplier = mult;
+        for (const b of this.multButtons) b.classList.toggle('is-active', Number(b.dataset.mult) === mult);
+        this.recomputeGridProposal();
+      };
+      return btn;
+    });
+
+    const shiftMinusBtn = el('button', {type: 'button', className: 'tab-align-btn', title: 'Décaler le 1er temps de -1 temps'}, '-1 temps');
+    shiftMinusBtn.onclick = () => { this.gridBeatShift -= 1; this.recomputeGridProposal(); };
+    const shiftResetBtn = el('button', {type: 'button', className: 'tab-align-btn', title: 'Réinitialiser le 1er temps'}, '0');
+    shiftResetBtn.onclick = () => { this.gridBeatShift = 0; this.recomputeGridProposal(); };
+    const shiftPlusBtn = el('button', {type: 'button', className: 'tab-align-btn', title: 'Décaler le 1er temps de +1 temps'}, '+1 temps');
+    shiftPlusBtn.onclick = () => { this.gridBeatShift += 1; this.recomputeGridProposal(); };
+
+    this.gridClickBtn = el('button', {
+      type: 'button', className: 'tab-align-btn', id: 'tabAlignGridClickBtn', ariaPressed: 'false',
+      title: 'Activer un clic audio sur les temps détectés pendant la lecture Studio',
+    }, 'Clic grille');
+    this.gridClickBtn.onclick = () => {
+      const next = !this.gridClick.enabled;
+      this.gridClick.setEnabled(next);
+      this.gridClickBtn.setAttribute('aria-pressed', String(next));
+      this.gridClickBtn.classList.toggle('is-active', next);
+    };
+
+    this.gridControlsEl = el('div', {className: 'tab-align-grid-controls', id: 'tabAlignGridControls', hidden: true},
+      el('div', {className: 'tab-align-row'}, this.gridSummaryEl, this.gridClickBtn),
+      el('div', {className: 'tab-align-row'},
+        el('span', {className: 'tab-align-sublabel'}, 'Tempo :'),
+        ...this.multButtons,
+        el('span', {className: 'tab-align-sublabel'}, '1er temps :'),
+        shiftMinusBtn, shiftResetBtn, shiftPlusBtn,
+      ),
+    );
+
+    // TA4 DTW result, candidate selector & locked anchor controls
+    this.dtwSummaryEl = el('span', {className: 'tab-align-grid-summary', id: 'tabAlignDtwSummary'});
+    this.dtwCandidateSelect = el('select', {id: 'tabAlignCandidateSelect', ariaLabel: 'Candidat d’alignement DTW'});
+    this.dtwCandidateSelect.onchange = () => this.applyDtwCandidate(Number(this.dtwCandidateSelect.value));
+
+    this.lockBarInput = el('input', {type: 'number', min: '1', step: '1', value: '1', ariaLabel: 'Mesure GP verrouillée'});
+    this.lockOccInput = el('input', {type: 'number', min: '0', step: '1', value: '0', ariaLabel: 'Occurrence de reprise'});
+    this.lockTimeInput = el('input', {type: 'number', min: '0', step: '0.01', value: '0', ariaLabel: 'Temps audio verrouillé (s)'});
+    const lockCaptureBtn = el('button', {type: 'button', className: 'tab-align-btn', title: 'Capturer le temps actuel Studio'}, 'Capturer');
+    lockCaptureBtn.onclick = () => { this.lockTimeInput.value = String(Number((this.player?.position || 0).toFixed(2))); };
+    const lockApplyBtn = el('button', {type: 'button', className: 'tab-align-btn', id: 'tabAlignLockApplyBtn'}, 'Verrouiller');
+    lockApplyBtn.onclick = () => void this.applyLockedAnchor();
+    const lockClearBtn = el('button', {type: 'button', className: 'tab-align-btn tab-align-btn-ghost', id: 'tabAlignLockClearBtn'}, 'Retirer');
+    lockClearBtn.onclick = () => void this.clearLockedAnchor();
+
+    this.dtwControlsEl = el('div', {className: 'tab-align-grid-controls', id: 'tabAlignDtwControls', hidden: true},
+      el('div', {className: 'tab-align-row'},
+        this.dtwSummaryEl,
+        el('label', {className: 'tab-align-control'}, el('span', {}, 'Candidat'), this.dtwCandidateSelect),
+      ),
+      el('div', {className: 'tab-align-row'},
+        el('span', {className: 'tab-align-sublabel'}, 'Repère verrouillé :'),
+        el('label', {className: 'tab-align-field'}, el('span', {}, 'Mes.'), this.lockBarInput),
+        el('label', {className: 'tab-align-field'}, el('span', {}, 'Occ.'), this.lockOccInput),
+        el('label', {className: 'tab-align-field'}, el('span', {}, 'Audio (s)'), this.lockTimeInput),
+        lockCaptureBtn,
+        lockApplyBtn,
+        lockClearBtn,
+      ),
+    );
+
+    // TA5 JSON export / import (linked to GP SHA-256 hash)
+    this.jsonImportInput = el('input', {type: 'file', accept: '.json,application/json', hidden: true});
+    this.jsonImportInput.addEventListener('change', () => {
+      const f = this.jsonImportInput.files?.[0];
+      this.jsonImportInput.value = '';
+      if (f) void this.importAlignmentJson(f);
+    });
+    const exportJsonBtn = el('button', {type: 'button', className: 'tab-align-btn', id: 'tabAlignExportJsonBtn'}, 'Exporter JSON');
+    exportJsonBtn.onclick = () => this.exportAlignmentJson();
+    const importJsonBtn = el('button', {type: 'button', className: 'tab-align-btn', id: 'tabAlignImportJsonBtn'}, 'Importer JSON');
+    importJsonBtn.onclick = () => this.jsonImportInput.click();
+
+    const ta3Section = el('div', {className: 'tab-align-section'},
+      this.jsonImportInput,
+      el('div', {className: 'tab-align-row'},
+        el('label', {className: 'tab-align-control'}, el('span', {}, 'Portée'), this.rangeScopeSelect),
+        el('label', {className: 'tab-align-control'}, el('span', {}, 'Signal'), this.signalModeSelect),
+        el('label', {className: 'tab-align-control'}, el('span', {}, 'Batterie'), this.drumsSourceSelect),
+        el('label', {className: 'tab-align-control'}, el('span', {}, 'Basse'), this.bassSourceSelect),
+        el('label', {className: 'tab-align-control'}, el('span', {}, 'Moteur'), this.backendSelect),
+        refreshSourcesBtn,
+      ),
+      el('div', {className: 'tab-align-row'},
+        el('label', {className: 'tab-align-field'}, el('span', {}, 'Début (s)'), this.rangeStartInput),
+        el('label', {className: 'tab-align-field'}, el('span', {}, 'Fin (s)'), this.rangeEndInput),
+        useLoopBtn,
+        el('label', {className: 'tab-align-field'}, el('span', {}, 'Mes. GP'), this.startBarInput),
+        this.installModelBtn,
+        this.analyseBtn,
+        this.alignDtwBtn,
+        this.cancelAnalyseBtn,
+        exportJsonBtn,
+        importJsonBtn,
+      ),
+      this.beatProgressEl,
+      this.beatStatusEl,
+      this.gridControlsEl,
+      this.dtwControlsEl,
+    );
+
+    // --- Shared global offset + TA2 manual control anchors ---
+    this.anchorRowsEl = el('div', {className: 'tab-align-anchors'});
+    this.offsetInput = el('input', {
+      type: 'number',
+      id: 'tabAlignGlobalOffset',
+      value: '0',
+      min: '-5000',
+      max: '5000',
+      step: '10',
+      ariaLabel: 'Décalage global en millisecondes',
+    });
+    this.offsetInput.onchange = () => {
+      this.globalOffsetMs = Number(this.offsetInput.value) || 0;
+      if (this.beatGridRaw) this.recomputeGridProposal();
+    };
+    this.alignFeedbackEl = el('p', {className: 'tab-align-feedback', id: 'tabAlignFeedback', role: 'status'});
+
+    const applyBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn',
+      id: 'tabAlignApplyAnchors',
+    }, 'Appliquer les repères');
+    applyBtn.onclick = () => this.applyManualAnchors();
+
+    const resetBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn',
+      id: 'tabAlignResetAnchors',
+    }, 'Réinitialiser');
+    resetBtn.onclick = () => {
+      this.anchors = createDefaultAnchors(this.scoreInfo?.barCount ?? 8, this.player?.duration ?? 0);
+      this.globalOffsetMs = 0;
+      this.offsetInput.value = '0';
+      this.renderAnchorInputs();
+      this.applyManualAnchors();
+    };
+
+    const manualDetails = el('details', {className: 'tab-align-manual-details'},
+      el('summary', {}, 'Repères manuels et décalage global (TA2)'),
+      this.anchorRowsEl,
+      el('div', {className: 'tab-align-drawer-footer'},
+        el('label', {className: 'tab-align-control'}, el('span', {}, 'Décalage global (ms)'), this.offsetInput),
+        el('div', {className: 'tab-align-actions'}, applyBtn, resetBtn),
+      ),
+      this.alignFeedbackEl,
+    );
+
+    this.alignDrawer.append(ta3Section, manualDetails);
+    this.renderAnchorInputs();
+  }
+
+  refreshAudioSources() {
+    this.discoveredSources = discoverStudioAudioSources(this.workspace, this.player);
+    const {sources, drums, bass, mix} = this.discoveredSources;
+
+    const fillSelect = (select, preferred) => {
+      const prev = select.value;
+      select.replaceChildren();
+      select.append(el('option', {value: ''}, '— Aucune —'));
+      for (const src of sources) {
+        select.append(el('option', {value: src.id}, `${src.label} (${Math.round(src.availableDuration)} s)`));
+      }
+      if (prev && sources.some((s) => s.id === prev)) select.value = prev;
+      else if (preferred) select.value = preferred.id;
+    };
+
+    fillSelect(this.drumsSourceSelect, drums);
+    fillSelect(this.bassSourceSelect, bass);
+
+    const availDur = Math.max(
+      drums?.availableDuration ?? 0,
+      bass?.availableDuration ?? 0,
+      mix?.availableDuration ?? 0,
+      this.player?.availableDuration ?? this.player?.duration ?? 0,
+    );
+    if (availDur > 0 && Number(this.rangeEndInput.value) > availDur) {
+      this.rangeEndInput.value = String(Number(Math.min(availDur, 45).toFixed(1)));
+    }
+    if (!sources.length) {
+      this.beatStatusEl.textContent = 'Ouvrez un projet Studio avec de l’audio (ou des stems séparés) pour lancer Beat This!.';
+    } else if (!this.beatGridRaw && !this.analysisBusy) {
+      const summary = [drums && `Batterie : ${drums.label}`, bass && `Basse : ${bass.label}`].filter(Boolean).join(' · ')
+        || `Source disponible : ${mix?.label}`;
+      this.beatStatusEl.textContent = summary;
+    }
+  }
+
+  applyLoopToRange() {
+    const loop = this.player?.loop;
+    if (!loop || !(loop.end > loop.start)) {
+      this.beatStatusEl.textContent = 'Aucune boucle A/B définie sur la timeline Studio.';
+      return;
+    }
+    this.rangeScopeSelect.value = 'custom';
+    this.rangeStartInput.disabled = false;
+    this.rangeEndInput.disabled = false;
+    const start = Number(loop.start.toFixed(2));
+    const end = Number(loop.end.toFixed(2));
+    this.rangeStartInput.value = String(start);
+    this.rangeEndInput.value = String(end);
+    this.beatStatusEl.textContent = `Plage calée sur la boucle A/B (${start} s → ${end} s).`;
+  }
+
+  async checkBeatThisModelStatus() {
+    try {
+      const status = await this.beatThis.getModelStatus();
+      this.modelStatus = status?.state === 'installed' ? 'installed' : 'missing';
+      this.updateBeatThisButtons();
+    } catch {
+      this.modelStatus = 'missing';
+      this.updateBeatThisButtons();
+    }
+  }
+
+  updateBeatThisButtons() {
+    this.installModelBtn.hidden = this.modelStatus !== 'missing' || this.analysisBusy;
+    this.analyseBtn.disabled = this.analysisBusy || this.modelStatus === 'missing';
+    if (this.alignDtwBtn) this.alignDtwBtn.disabled = this.analysisBusy || this.modelStatus === 'missing';
+    if (this.quickAlignBtn) this.quickAlignBtn.disabled = this.analysisBusy;
+    this.cancelAnalyseBtn.hidden = !this.analysisBusy;
+    this.beatProgressEl.hidden = !this.analysisBusy;
+    if (this.liveProgressStrip) this.liveProgressStrip.hidden = !this.analysisBusy;
+  }
+
+  handleBeatThisProgress(p) {
+    if (p?.state === 'window-start') {
+      this.currentWindowProgress = {index: p.windowIndex || 1, count: p.windowCount || 1};
+    }
+    const msg = formatProgressMessage(p);
+    this.beatStatusEl.classList.remove('is-error');
+    this.beatStatusEl.textContent = msg;
+    if (this.liveProgressText) this.liveProgressText.textContent = msg;
+
+    const {index, count} = this.currentWindowProgress;
+    let pct = null;
+    if (p?.state === 'downloading' && p.total) {
+      pct = Math.min(100, Math.round((p.received / p.total) * 100));
+    } else if (p?.state === 'features' && Number.isFinite(p.fraction)) {
+      pct = Math.round(((index - 1 + p.fraction * 0.35) / count) * 85);
+    } else if (p?.state === 'processing' && p.windows) {
+      pct = Math.round(((index - 1 + 0.35 + (p.window / p.windows) * 0.65) / count) * 85);
+    } else if (p?.state === 'audio-features') {
+      pct = 90;
+    } else if (p?.state === 'dtw-align') {
+      pct = 96;
+    }
+
+    for (const bar of [this.beatProgressEl, this.liveProgressBar]) {
+      if (!bar) continue;
+      if (pct !== null) bar.value = Math.max(0, Math.min(100, pct));
+      else bar.removeAttribute('value');
+    }
+  }
+
+  async runAutoAlign() {
+    if (this.analysisBusy) return;
+    if (!this.score || !this.api) {
+      this.showError('Chargez d’abord un fichier Guitar Pro (.gp) avant de cliquer sur Aligner.');
+      return;
+    }
+    this.showError('');
+    this.refreshAudioSources();
+    if (this.modelStatus === 'unknown') await this.checkBeatThisModelStatus();
+    if (this.modelStatus === 'missing') {
+      this.setAlignmentDrawerOpen(true);
+      this.beatStatusEl.textContent = 'Téléchargez d’abord le modèle Beat This! (190 Mo) pour lancer l’alignement automatique.';
+      return;
+    }
+    // Always run a fresh full-song (or chosen scope) Beat This! + DTW alignment.
+    this.beatGridProposal = null;
+    await this.runDtwAlignment();
+  }
+
+  async installBeatThisModel() {
+    if (this.analysisBusy) return;
+    this.analysisBusy = true;
+    this.updateBeatThisButtons();
+    this.beatStatusEl.classList.remove('is-error');
+    this.beatStatusEl.textContent = 'Téléchargement du modèle Beat This! (190 Mo)…';
+    try {
+      await this.beatThis.installModel();
+      this.modelStatus = 'installed';
+      this.beatStatusEl.textContent = 'Modèle Beat This! installé et vérifié (SHA-256).';
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        this.beatStatusEl.textContent = 'Téléchargement annulé.';
+      } else {
+        this.beatStatusEl.classList.add('is-error');
+        this.beatStatusEl.textContent = `Échec du téléchargement : ${error?.message || error}`;
+      }
+    } finally {
+      this.analysisBusy = false;
+      this.updateBeatThisButtons();
+    }
+  }
+
+  async runBeatThisAnalysis() {
+    if (this.analysisBusy) return;
+    this.refreshAudioSources();
+    if (this.modelStatus === 'unknown') await this.checkBeatThisModelStatus();
+    if (this.modelStatus === 'missing') {
+      this.beatStatusEl.textContent = 'Téléchargez d’abord le modèle Beat This! (bouton ci-dessus).';
+      return;
+    }
+
+    const {sources, mix} = this.discoveredSources;
+    const mode = this.signalModeSelect.value;
+    const drumsSrc = sources.find((s) => s.id === this.drumsSourceSelect.value) ?? null;
+    const bassSrc = sources.find((s) => s.id === this.bassSourceSelect.value) ?? null;
+    const mixSrc = mix ?? sources[0] ?? null;
+
+    const chosenSources = mode === 'mix'
+      ? [mixSrc].filter(Boolean)
+      : mode === 'drums'
+        ? [drumsSrc].filter(Boolean)
+        : [drumsSrc, bassSrc].filter(Boolean);
+    if (!chosenSources.length) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = 'Aucune piste audio correspondante n’est chargée dans Studio.';
+      return;
+    }
+
+    const availDuration = Math.min(...chosenSources.map((s) => s.availableDuration));
+    const isFullSong = this.rangeScopeSelect?.value !== 'custom';
+    const rangeStart = isFullSong ? 0 : Math.max(0, Number(this.rangeStartInput.value) || 0);
+    const rangeEnd = isFullSong
+      ? availDuration
+      : Math.min(availDuration, Number(this.rangeEndInput.value) || availDuration);
+
+    if (rangeEnd <= rangeStart + 1) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = 'Plage audio invalide (au moins 1 seconde requise).';
+      return;
+    }
+
+    this.analysisBusy = true;
+    this.currentWindowProgress = {index: 1, count: 1};
+    this.updateBeatThisButtons();
+    this.beatStatusEl.classList.remove('is-error');
+    this.beatStatusEl.textContent = 'Préparation audio…';
+
+    try {
+      const result = await this.beatThis.analyseWindowed({
+        startSec: rangeStart,
+        endSec: rangeEnd,
+        mode,
+        sourceIds: chosenSources.map((s) => s.id),
+        backend: this.backendSelect.value || 'wasm',
+        extractWindowRef: (wStart, wEnd) => {
+          const drumsSlice = drumsSrc ? drumsSrc.extractMono(wStart, wEnd) : null;
+          const bassSlice = bassSrc ? bassSrc.extractMono(wStart, wEnd) : null;
+          const mixSlice = mixSrc ? mixSrc.extractMono(wStart, wEnd) : null;
+          return buildReferenceMix({drumsSlice, bassSlice, mixSlice, mode});
+        },
+      });
+
+      this.beatGridRaw = result;
+      this.gridMultiplier = 1;
+      this.gridBeatShift = 0;
+      for (const b of this.multButtons) b.classList.toggle('is-active', Number(b.dataset.mult) === 1);
+      this.recomputeGridProposal();
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        this.beatStatusEl.textContent = 'Analyse annulée. La carte précédente est conservée.';
+      } else {
+        this.beatStatusEl.classList.add('is-error');
+        this.beatStatusEl.textContent = `Erreur Beat This! : ${error?.message || error}. La carte précédente est conservée.`;
+      }
+    } finally {
+      this.analysisBusy = false;
+      this.updateBeatThisButtons();
+    }
+  }
+
+  cancelBeatThisAnalysis() {
+    if (!this.analysisBusy) return;
+    this.beatThis.cancel();
+    this.dtwWorker?.cancel();
+  }
+
+  async runDtwAlignment() {
+    if (this.analysisBusy) return;
+    if (!this.score || !this.api) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = 'Chargez d’abord une tablature Guitar Pro avant d’aligner.';
+      return;
+    }
+
+    // Run Beat This! first if no beat grid exists yet.
+    if (!this.beatGridProposal) {
+      await this.runBeatThisAnalysis();
+      if (!this.beatGridProposal) return;
+    }
+
+    const {sources, other: autoOther} = this.discoveredSources;
+    const drumsSrc = sources.find((s) => s.id === this.drumsSourceSelect.value) ?? null;
+    const bassSrc = sources.find((s) => s.id === this.bassSourceSelect.value) ?? null;
+    const otherSrc = autoOther ?? null;
+    if (!drumsSrc && !bassSrc && !otherSrc) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = 'Sélectionnez au moins un stem Batterie, Basse ou Guitare/Other pour l’alignement DTW.';
+      return;
+    }
+
+    const gpBass = this.scoreInfo?.tracks?.find((t) => t.family === 'bass') ?? null;
+    const gpDrums = this.scoreInfo?.tracks?.find((t) => t.family === 'drums') ?? null;
+    this.playedBars = extractPlayedBars(this.score, this.alphaTab);
+    const scoreFeat = extractScoreBarFeatures(this.score, this.playedBars, {
+      bassTrackIndex: gpBass?.index ?? null,
+      drumsTrackIndex: gpDrums?.index ?? null,
+    });
+    if (!scoreFeat.hasBass && !scoreFeat.hasDrums && !scoreFeat.hasHarmony) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = 'La partition ne contient aucune piste exploitable pour le DTW.';
+      return;
+    }
+
+    const {rangeStartSec, rangeEndSec, downbeatsSec, beatsSec} = this.beatGridProposal;
+    const bassSlice = bassSrc ? bassSrc.extractMono(rangeStartSec, rangeEndSec) : null;
+    const drumsSlice = drumsSrc ? drumsSrc.extractMono(rangeStartSec, rangeEndSec) : null;
+    const otherSlice = otherSrc ? otherSrc.extractMono(rangeStartSec, rangeEndSec) : null;
+    const sampleRate = bassSlice?.sampleRate ?? drumsSlice?.sampleRate ?? otherSlice?.sampleRate ?? 44100;
+    const offsetSec = bassSlice?.offsetSec ?? drumsSlice?.offsetSec ?? otherSlice?.offsetSec ?? rangeStartSec;
+
+    const transfer = [];
+    const bassPcm = bassSlice ? Float32Array.from(bassSlice.pcm) : null;
+    const drumsPcm = drumsSlice ? Float32Array.from(drumsSlice.pcm) : null;
+    const otherPcm = otherSlice ? Float32Array.from(otherSlice.pcm) : null;
+    if (bassPcm) transfer.push(bassPcm.buffer);
+    if (drumsPcm) transfer.push(drumsPcm.buffer);
+    if (otherPcm) transfer.push(otherPcm.buffer);
+
+    this.analysisBusy = true;
+    this.updateBeatThisButtons();
+    this.beatStatusEl.classList.remove('is-error');
+    this.beatStatusEl.textContent = 'Alignement DTW (basse + batterie + guitare)…';
+
+    try {
+      const result = await this.dtwWorker.align({
+        bassPcm,
+        drumsPcm,
+        otherPcm,
+        sampleRate,
+        downbeatsSec,
+        beatsSec,
+        offsetSec,
+        preferEarlyStart: rangeStartSec < 1.0,
+        scoreBars: scoreFeat.bars,
+        scoreHasBass: scoreFeat.hasBass,
+        scoreHasDrums: scoreFeat.hasDrums,
+        scoreHasHarmony: scoreFeat.hasHarmony,
+        lockedAnchor: this.lockedAnchor,
+        globalOffsetSec: (Number(this.offsetInput?.value) || 0) / 1000,
+      }, transfer);
+
+      if (!result?.valid) {
+        throw new Error(result?.error || 'Aucun alignement DTW valide trouvé.');
+      }
+      this.dtwResult = result;
+      this.renderDtwCandidates();
+      this.applyDtwCandidate(0);
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        this.beatStatusEl.textContent = 'Alignement DTW annulé. La carte précédente est conservée.';
+      } else {
+        this.beatStatusEl.classList.add('is-error');
+        this.beatStatusEl.textContent = `Erreur DTW : ${error?.message || error}. La carte précédente est conservée.`;
+      }
+    } finally {
+      this.analysisBusy = false;
+      this.updateBeatThisButtons();
+    }
+  }
+
+  renderDtwCandidates() {
+    if (!this.dtwResult?.candidates?.length) {
+      this.dtwControlsEl.hidden = true;
+      return;
+    }
+    this.dtwControlsEl.hidden = false;
+    this.dtwCandidateSelect.replaceChildren();
+    this.dtwResult.candidates.forEach((cand, idx) => {
+      const occTag = cand.startOccurence > 0 ? ` (rep. ${cand.startOccurence + 1})` : '';
+      const pct = Math.round(cand.quality * 100);
+      this.dtwCandidateSelect.append(
+        el('option', {value: String(idx)}, `#${cand.rank} : mes. ${cand.startBar}${occTag} → ${cand.endBar} (${pct} %)`),
+      );
+    });
+  }
+
+  applyDtwCandidate(index) {
+    const cand = this.dtwResult?.candidates?.[index];
+    if (!cand || !this.score || !this.api) return;
+    this.selectedCandidateIndex = index;
+    this.dtwCandidateSelect.value = String(index);
+
+    this.sync.applySyncPoints(this.score, cand.syncPoints);
+    this.activeSyncPoints = cand.syncPoints;
+    this.syncApplied = true;
+
+    const pct = Math.round(cand.quality * 100);
+    const ambig = this.dtwResult.ambiguous ? ' · ⚠ groove ambigu' : '';
+    const used = [
+      this.dtwResult.usedBass && 'basse',
+      this.dtwResult.usedDrums && 'batterie',
+      this.dtwResult.usedHarmony && 'guitare/other',
+    ].filter(Boolean).join('+');
+    const lockTag = this.lockedAnchor ? ' · verrouillé' : '';
+    this.dtwSummaryEl.textContent = `DTW (${used}) : mes. ${cand.startBar}–${cand.endBar} · qual. ${pct} %${ambig}${lockTag}`;
+    this.statusBadge.textContent = `Aligné · mes. ${cand.startBar}–${cand.endBar}`;
+    this.beatStatusEl.classList.remove('is-error');
+    const ms = Math.round(this.dtwResult.timing?.totalMs ?? 0);
+    this.beatStatusEl.textContent = `Alignement appliqué (${cand.syncPoints.length} points temps/mesures, ${ms} ms).`;
+  }
+
+  exportAlignmentJson() {
+    if (!this.activeSyncPoints?.length) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = 'Aucun alignement calculé à exporter.';
+      return;
+    }
+    const payload = serializeAlignmentMap({
+      project: this.workspace?.project ?? null,
+      scoreInfo: this.scoreInfo,
+      selectedTrackIndices: [...this.selectedTrackIndices],
+      beatGridRaw: this.beatGridRaw,
+      dtwResult: this.dtwResult,
+      candidateIndex: this.selectedCandidateIndex,
+      syncPoints: this.activeSyncPoints,
+      corrections: {
+        globalOffsetMs: this.globalOffsetMs,
+        lockedAnchor: this.lockedAnchor,
+      },
+    });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(this.scoreInfo?.fileName || 'tab-alignment').replace(/\.[^.]+$/u, '')}.align.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.beatStatusEl.classList.remove('is-error');
+    this.beatStatusEl.textContent = `Alignement exporté (${this.activeSyncPoints.length} points).`;
+  }
+
+  async importAlignmentJson(file) {
+    if (!this.score || !this.api) {
+      this.showError('Chargez d’abord la partition Guitar Pro avant d’importer un fichier d’alignement JSON.');
+      return;
+    }
+    try {
+      const text = await file.text();
+      const parsed = deserializeAlignmentMap(text, {expectedScoreSha256: this.scoreInfo?.sha256 || ''});
+      if (!parsed.valid) {
+        this.showError(parsed.error);
+        return;
+      }
+      this.showError('');
+      this.sync.applySyncPoints(this.score, parsed.syncPoints);
+      this.activeSyncPoints = parsed.syncPoints;
+      this.syncApplied = true;
+      this.statusBadge.textContent = `Aligné (JSON · ${parsed.syncPoints.length} pts)`;
+      this.beatStatusEl.classList.remove('is-error');
+      this.beatStatusEl.textContent = `Alignement JSON importé (${parsed.syncPoints.length} points vérifiés).`;
+    } catch (error) {
+      this.showError(`Échec de l’import JSON : ${error?.message || error}`);
+    }
+  }
+
+  async applyLockedAnchor() {
+    if (!this.dtwResult || !this.beatGridProposal || !this.playedBars.length) return;
+    const barNum = Math.max(1, Math.round(Number(this.lockBarInput.value) || 1));
+    const occ = Math.max(0, Math.round(Number(this.lockOccInput.value) || 0));
+    const timeSec = Math.max(0, Number(this.lockTimeInput.value) || 0);
+
+    const playEntry = this.playedBars.find((b) => b.barIndex === barNum - 1 && b.barOccurence === occ)
+      ?? this.playedBars.find((b) => b.barIndex === barNum - 1);
+    if (!playEntry) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = `Mesure GP ${barNum} (occ. ${occ}) introuvable dans la partition.`;
+      return;
+    }
+
+    const downbeats = this.beatGridProposal.downbeatsSec;
+    let bestAudioIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < downbeats.length; i++) {
+      const d = Math.abs(downbeats[i] - timeSec);
+      if (d < bestDist) { bestDist = d; bestAudioIdx = i; }
+    }
+
+    this.lockedAnchor = {audioBarIndex: bestAudioIdx, playIndex: playEntry.playIndex};
+    try {
+      const result = await this.dtwWorker.realign({
+        lockedAnchor: this.lockedAnchor,
+        globalOffsetSec: (Number(this.offsetInput?.value) || 0) / 1000,
+      });
+      if (!result?.valid) throw new Error(result?.error || 'Recalcul impossible avec ce verrou.');
+      this.dtwResult = result;
+      this.renderDtwCandidates();
+      this.applyDtwCandidate(0);
+    } catch (error) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = `Erreur verrou : ${error?.message || error}`;
+    }
+  }
+
+  async clearLockedAnchor() {
+    if (!this.lockedAnchor || !this.dtwResult) return;
+    this.lockedAnchor = null;
+    try {
+      const result = await this.dtwWorker.realign({
+        lockedAnchor: null,
+        globalOffsetSec: (Number(this.offsetInput?.value) || 0) / 1000,
+      });
+      if (result?.valid) {
+        this.dtwResult = result;
+        this.renderDtwCandidates();
+        this.applyDtwCandidate(0);
+      }
+    } catch {}
+  }
+
+  recomputeGridProposal() {
+    if (!this.beatGridRaw) return;
+    const startBar = Math.max(1, Math.round(Number(this.startBarInput.value) || 1));
+    const offsetMs = Number(this.offsetInput?.value) || 0;
+    const proposal = buildGridSyncProposal(this.beatGridRaw, {
+      multiplier: this.gridMultiplier,
+      beatShift: this.gridBeatShift,
+      startBar,
+      globalOffsetSec: offsetMs / 1000,
+      barCount: this.scoreInfo?.barCount ?? Infinity,
+    });
+    if (!proposal.valid) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = proposal.error;
+      return;
+    }
+
+    this.beatGridProposal = proposal;
+    this.gridClick.setGrid(proposal.beatsSec, proposal.downbeatsSec);
+    this.gridControlsEl.hidden = false;
+
+    const bpmStr = proposal.medianBpm ? `${proposal.medianBpm.toFixed(1)} BPM` : 'tempo variable';
+    const rangeStr = `${proposal.rangeStartSec.toFixed(1)}–${proposal.rangeEndSec.toFixed(1)} s`;
+    this.gridSummaryEl.textContent = `${bpmStr} · ${proposal.mappedBars} mes. (${proposal.startBar}–${proposal.endBar}) · plage ${rangeStr}`;
+    this.beatStatusEl.classList.remove('is-error');
+    this.beatStatusEl.textContent = `Grille Beat This! prête (${this.beatGridRaw.mode}, ${this.beatGridRaw.backend}).`;
+
+    if (this.score && this.api) {
+      this.sync.applySyncPoints(this.score, proposal.syncPoints);
+      this.activeSyncPoints = proposal.syncPoints;
+      this.syncApplied = true;
+      this.statusBadge.textContent = `Grille Beat This! · ${bpmStr}`;
+    }
+  }
+
+  renderAnchorInputs() {
+    this.anchorRowsEl.replaceChildren();
+    const maxBar = Math.max(1, this.scoreInfo?.barCount ?? 999);
+    this.anchorInputs = this.anchors.map((anchor, index) => {
+      const barInput = el('input', {
+        type: 'number',
+        min: '1',
+        max: String(maxBar),
+        step: '1',
+        value: String(anchor.bar),
+        ariaLabel: `Repère ${index + 1} mesure`,
+      });
+      const posInput = el('input', {
+        type: 'number',
+        min: '0',
+        max: '0.99',
+        step: '0.25',
+        value: String(anchor.barPosition),
+        ariaLabel: `Repère ${index + 1} position dans la mesure`,
+      });
+      const timeInput = el('input', {
+        type: 'number',
+        min: '0',
+        step: '0.01',
+        value: String(anchor.timeSec),
+        ariaLabel: `Repère ${index + 1} temps audio en secondes`,
+      });
+      const captureBtn = el('button', {
+        type: 'button',
+        className: 'tab-align-btn',
+        title: 'Capturer la position actuelle du lecteur Studio',
+      }, 'Capturer');
+      captureBtn.onclick = () => {
+        const pos = Number((this.player?.position || 0).toFixed(2));
+        timeInput.value = String(pos);
+        anchor.timeSec = pos;
+      };
+
+      const row = el('div', {className: 'tab-align-anchor-row'},
+        el('span', {className: 'tab-align-anchor-label'}, anchor.label || `Repère ${index + 1}`),
+        el('label', {className: 'tab-align-field'}, el('span', {}, 'Mesure'), barInput),
+        el('label', {className: 'tab-align-field'}, el('span', {}, 'Pos (0–1)'), posInput),
+        el('label', {className: 'tab-align-field'}, el('span', {}, 'Audio (s)'), timeInput),
+        captureBtn,
+      );
+      this.anchorRowsEl.append(row);
+      return {anchor, barInput, posInput, timeInput};
+    });
+  }
+
+  setOpen(open) {
+    if (!this.enabled || !this.panelEl) return;
+    this.open = Boolean(open);
+    if (!this.open) {
+      this.expanded = false;
+      this.gridClick?.reset();
+    } else if (this.alignmentDrawerOpen) {
+      this.refreshAudioSources();
+    }
+    this.sync?.setVisible(this.open);
+    this.renderState();
+    if (this.open && this.api && this.score) {
+      globalThis.requestAnimationFrame?.(() => {
+        try { this.api?.render(); } catch {}
+      });
+    }
+  }
+
+  setExpanded(expanded) {
+    this.expanded = Boolean(expanded) && this.open;
+    this.renderState();
+    if (this.api && this.score) {
+      globalThis.requestAnimationFrame?.(() => {
+        try { this.api?.render(); } catch {}
+      });
+    }
+  }
+
+  onProjectChange(project) {
+    const nextId = project?.id ?? null;
+    if (nextId === this.currentProjectId) return;
+    this.currentProjectId = nextId;
+    if (this.analysisBusy) this.cancelBeatThisAnalysis();
+    this.sync?.stopTracking();
+    this.gridClick?.reset();
+    this.beatGridRaw = null;
+    this.beatGridProposal = null;
+    this.dtwResult = null;
+    this.lockedAnchor = null;
+    if (this.gridControlsEl) this.gridControlsEl.hidden = true;
+    if (this.dtwControlsEl) this.dtwControlsEl.hidden = true;
+    this.syncApplied = false;
+    if (this.scoreInfo) {
+      this.statusBadge.textContent = 'Prêt (repères à vérifier)';
+    }
+    if (this.alignmentDrawerOpen) this.refreshAudioSources();
+    this.renderState();
+  }
+
+  renderState() {
+    if (!this.enabled || !this.panelEl) return;
+    const hasProject = Boolean(this.workspace?.project);
+    if (hasProject && this.splitHostEl && this.panelEl.parentElement !== this.splitHostEl) {
+      this.splitHostEl.append(this.panelEl);
+    } else if (!hasProject && this.tracksCanvasEl && this.panelEl.parentElement !== this.tracksCanvasEl) {
+      this.tracksCanvasEl.append(this.panelEl);
+    }
+
+    this.panelEl.hidden = !this.open;
+    this.toggleButton?.setAttribute('aria-expanded', String(this.open));
+    this.toggleButton?.classList.toggle('is-active', this.open);
+    this.expandBtn?.setAttribute('aria-pressed', String(this.expanded));
+    if (this.expandBtn) this.expandBtn.textContent = this.expanded ? 'Réduire' : 'Agrandir';
+    this.splitHostEl?.classList.toggle('has-tab-panel', this.open && hasProject);
+    this.splitHostEl?.classList.toggle('tab-panel-expanded', this.expanded && hasProject);
+    this.panelEl.classList.toggle('is-expanded', this.expanded);
+  }
+
+  showError(message) {
+    if (!message) {
+      this.errorBanner.hidden = true;
+      this.errorBanner.textContent = '';
+      return;
+    }
+    this.errorBanner.hidden = false;
+    this.errorBanner.textContent = message;
+  }
+
+  async ensureApi() {
+    if (this.api) return this.api;
+    this.statusBadge.textContent = 'Chargement alphaTab…';
+    const alphaTab = await this.loadAlphaTabModule();
+    this.alphaTab = alphaTab;
+
+    const settings = new alphaTab.Settings();
+    settings.core.scriptFile = ALPHATAB_MODULE_URL;
+    settings.core.fontDirectory = ALPHATAB_FONT_DIR;
+    settings.core.useWorkers = true;
+    settings.display.scale = this.zoom;
+    settings.display.staveProfile = alphaTab.StaveProfile[this.staveProfileKey] ?? alphaTab.StaveProfile.Default;
+    settings.player.playerMode = alphaTab.PlayerMode.EnabledExternalMedia;
+    settings.player.enableCursor = true;
+    settings.player.enableSeekToClick = true;
+    settings.player.enablePlaybackRangeSelection = true;
+    settings.player.enableElementHighlighting = true;
+    settings.player.scrollElement = this.scoreViewportEl;
+    settings.player.scrollMode = alphaTab.ScrollMode.Continuous;
+
+    const api = new alphaTab.AlphaTabApi(this.scoreSurfaceEl, settings);
+    this.api = api;
+
+    api.scoreLoaded.on((score) => this.handleScoreLoaded(score));
+    api.playerReady.on(() => {
+      this.sync?.attachApi(api);
+      this.sync?.setScoreReady(Boolean(this.score));
+    });
+    api.activeBeatsChanged.on((args) => {
+      const first = args?.activeBeats?.[0];
+      if (!first) return;
+      const barNum = (first.voice?.bar?.index ?? 0) + 1;
+      const beatNum = (first.index ?? 0) + 1;
+      this.beatReadoutEl.textContent = `Mesure ${barNum} · Temps ${beatNum}`;
+    });
+    api.playbackRangeChanged?.on((args) => this.handleScoreRangeSelection(args?.playbackRange ?? null));
+    api.error.on((err) => {
+      const detail = err?.message || String(err || 'Erreur alphaTab');
+      this.showError(`Erreur de rendu : ${detail}`);
+    });
+
+    this.sync?.attachApi(api);
+    return api;
+  }
+
+  async loadFile(file) {
+    this.showError('');
+    if (!this.open) this.setOpen(true);
+
+    let bytes;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch (error) {
+      this.showError(`Impossible de lire le fichier « ${file.name} » : ${error.message}`);
+      return false;
+    }
+    if (!bytes.length) {
+      this.showError(`Le fichier « ${file.name} » est vide.`);
+      return false;
+    }
+
+    let alphaTab;
+    try {
+      await this.ensureApi();
+      alphaTab = this.alphaTab;
+    } catch (error) {
+      this.showError(`Impossible d’initialiser alphaTab : ${error.message}`);
+      this.statusBadge.textContent = this.scoreInfo ? 'Prêt' : 'Erreur';
+      return false;
+    }
+
+    let previewScore;
+    try {
+      const parseSettings = new alphaTab.Settings();
+      previewScore = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, parseSettings);
+      if (!previewScore || !previewScore.tracks?.length || !previewScore.masterBars?.length) {
+        throw new Error('La partition ne contient aucune piste ou mesure exploitable.');
+      }
+    } catch (error) {
+      this.showError(`Fichier Guitar Pro invalide (« ${file.name} ») : ${error?.message || 'format non reconnu'}. La partition précédente est conservée.`);
+      this.statusBadge.textContent = this.scoreInfo ? 'Prêt' : 'Fichier invalide';
+      return false;
+    }
+
+    const hash = await sha256Hex(bytes);
+    const info = describeScore(previewScore, {fileName: file.name, sha256: hash});
+    this.pendingMeta = {fileName: file.name, sha256: hash, info};
+    this.statusBadge.textContent = 'Rendu…';
+
+    try {
+      const ok = this.api.load(bytes, info.defaultSelectedIndices);
+      if (ok === false) {
+        throw new Error('alphaTab a refusé le chargement du fichier.');
+      }
+      return true;
+    } catch (error) {
+      this.showError(`Échec du chargement de « ${file.name} » : ${error?.message || error}`);
+      this.statusBadge.textContent = this.scoreInfo ? 'Prêt' : 'Erreur';
+      return false;
+    }
+  }
+
+  handleScoreLoaded(score) {
+    if (score?.backingTrack) {
+      score.backingTrack.rawAudioFile = undefined;
+    }
+    this.score = score;
+    const meta = this.pendingMeta ?? {fileName: score?.title || 'Tablature', sha256: ''};
+    this.scoreInfo = describeScore(score, meta);
+    this.pendingMeta = null;
+
+    this.selectedTrackIndices = new Set(this.scoreInfo.defaultSelectedIndices);
+    this.anchors = createDefaultAnchors(this.scoreInfo.barCount, this.player?.duration ?? 0);
+    this.globalOffsetMs = 0;
+    this.offsetInput.value = '0';
+    this.syncApplied = false;
+
+    this.titleEl.textContent = this.scoreInfo.fileName || this.scoreInfo.title;
+    this.titleEl.title = `${this.scoreInfo.title}${this.scoreInfo.artist ? ` — ${this.scoreInfo.artist}` : ''} (${this.scoreInfo.barCount} mesures)`;
+    this.statusBadge.textContent = `Prêt · ${this.scoreInfo.barCount} mes.`;
+    this.emptyStateEl.hidden = true;
+    this.toolbarEl.hidden = false;
+
+    this.renderTrackCheckboxes();
+    this.renderAnchorInputs();
+    this.updateTrackEmptyState();
+    this.sync?.setScoreReady(true);
+
+    if (this.beatGridRaw) {
+      this.recomputeGridProposal();
+    }
+  }
+
+  renderTrackCheckboxes() {
+    this.tracksListEl.replaceChildren();
+    if (!this.scoreInfo?.tracks?.length) return;
+
+    for (const track of this.scoreInfo.tracks) {
+      const checkbox = el('input', {
+        type: 'checkbox',
+        checked: this.selectedTrackIndices.has(track.index),
+        value: String(track.index),
+      });
+      checkbox.onchange = () => this.toggleTrack(track.index, checkbox.checked);
+
+      const pill = el('label', {className: `tab-align-track-pill family-${track.family}`},
+        checkbox,
+        el('span', {className: 'tab-align-track-name'}, track.name),
+        el('span', {className: 'tab-align-track-meta'},
+          track.tuningLabel ? `${track.familyLabel} · ${track.tuningLabel}` : track.familyLabel,
+        ),
+      );
+      this.tracksListEl.append(pill);
+    }
+  }
+
+  toggleTrack(trackIndex, visible) {
+    if (!this.score || !this.api) return;
+    if (visible) this.selectedTrackIndices.add(trackIndex);
+    else this.selectedTrackIndices.delete(trackIndex);
+
+    this.updateTrackEmptyState();
+    if (this.selectedTrackIndices.size > 0) {
+      const tracksToRender = this.score.tracks.filter((t) => this.selectedTrackIndices.has(t.index));
+      this.api.renderTracks(tracksToRender);
+    }
+  }
+
+  updateTrackEmptyState() {
+    const empty = Boolean(this.score) && this.selectedTrackIndices.size === 0;
+    this.noTracksStateEl.hidden = !empty;
+    this.scoreSurfaceEl.hidden = empty;
+  }
+
+  setZoom(scale) {
+    if (!Number.isFinite(scale) || scale < 0.4 || scale > 2.5) return;
+    this.zoom = scale;
+    if (!this.api) return;
+    this.api.settings.display.scale = scale;
+    this.api.updateSettings();
+    if (this.score && this.selectedTrackIndices.size > 0) this.api.render();
+  }
+
+  setStaveProfile(profileKey) {
+    this.staveProfileKey = profileKey;
+    if (!this.api || !this.alphaTab) return;
+    const profile = this.alphaTab.StaveProfile[profileKey] ?? this.alphaTab.StaveProfile.Default;
+    this.api.settings.display.staveProfile = profile;
+    this.api.updateSettings();
+    if (this.score && this.selectedTrackIndices.size > 0) this.api.render();
+  }
+
+  applyManualAnchors() {
+    if (!this.score || !this.api) {
+      this.alignFeedbackEl.textContent = 'Chargez d’abord une tablature Guitar Pro.';
+      return false;
+    }
+    const updatedAnchors = (this.anchorInputs ?? []).map(({anchor, barInput, posInput, timeInput}) => ({
+      ...anchor,
+      bar: Number(barInput.value),
+      barPosition: Number(posInput.value),
+      timeSec: Number(timeInput.value),
+    }));
+    const offsetMs = Number(this.offsetInput?.value) || 0;
+    this.globalOffsetMs = offsetMs;
+
+    const result = toAlphaTabSyncPoints(updatedAnchors, {
+      globalOffsetSec: offsetMs / 1000,
+      barCount: this.scoreInfo?.barCount ?? Infinity,
+    });
+    if (!result.valid) {
+      this.alignFeedbackEl.textContent = result.errors.join(' ');
+      this.alignFeedbackEl.classList.add('is-error');
+      return false;
+    }
+
+    this.anchors = updatedAnchors;
+    this.sync.applySyncPoints(this.score, result.syncPoints);
+    this.activeSyncPoints = result.syncPoints;
+    this.syncApplied = true;
+    this.alignFeedbackEl.classList.remove('is-error');
+    this.alignFeedbackEl.textContent = `Repères appliqués (${result.syncPoints.length} points, décalage ${offsetMs >= 0 ? '+' : ''}${offsetMs} ms).`;
+    this.statusBadge.textContent = 'Synchronisé (manuel)';
+    return true;
+  }
+
+  handleScoreRangeSelection(range) {
+    if (this.clearingAlphaTabRange || !range || !this.score || !this.player) return;
+    // Immediately clear alphaTab's internal playbackRange so alphaTab never stops/desyncs
+    // independently of StudioPlayer, and hand the loop directly to Studio's A/B loop!
+    this.clearingAlphaTabRange = true;
+    try {
+      if (this.api && 'playbackRange' in this.api) this.api.playbackRange = null;
+    } finally {
+      this.clearingAlphaTabRange = false;
+    }
+
+    if (!this.playedBars?.length) {
+      this.playedBars = extractPlayedBars(this.score, this.alphaTab);
+    }
+    const syncPoints = this.activeSyncPoints?.length
+      ? this.activeSyncPoints
+      : (typeof this.score.exportFlatSyncPoints === 'function' ? this.score.exportFlatSyncPoints() : []);
+    const loop = tickRangeToAudioLoop(range, this.playedBars, syncPoints, {
+      durationSec: this.player.duration || Infinity,
+      fallbackBpm: this.scoreInfo?.tempo || 120,
+    });
+    if (!loop) return;
+
+    if (typeof this.workspace?.setLoop === 'function') {
+      this.workspace.setLoop({enabled: true, start: loop.start, end: loop.end});
+    } else if (typeof this.player.setLoop === 'function') {
+      this.player.setLoop({enabled: true, start: loop.start, end: loop.end});
+    }
+    this.player.seek(loop.start);
+    this.sync?.pushCurrentPosition({force: true});
+    this.beatStatusEl.classList.remove('is-error');
+    this.beatStatusEl.textContent = `Boucle A/B Studio définie depuis la partition (${formatSeconds(loop.start)} → ${formatSeconds(loop.end)}).`;
+  }
+
+  updateClockReadout(sec) {
+    if (this.clockReadoutEl) this.clockReadoutEl.textContent = `Audio : ${formatSeconds(sec)}`;
+  }
+
+  destroy() {
+    this.destroyed = true;
+    this.beatThis?.dispose();
+    this.dtwWorker?.dispose();
+    this.sync?.destroy();
+    try { this.api?.destroy(); } catch {}
+    this.api = null;
+    this.score = null;
+  }
+}

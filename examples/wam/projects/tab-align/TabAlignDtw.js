@@ -1,0 +1,416 @@
+// TA4: Coarse Subsequence DTW between audio bars and GP played bars,
+// ambiguity / multi-candidate reporting, locked-anchor recalculation,
+// and strictly monotonic FlatSyncPoint[] generation.
+
+function cosineDistance(a, b) {
+  if (!a?.length || !b?.length || a.length !== b.length) return 1;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  if (na <= 1e-12 && nb <= 1e-12) return 0; // Both silent -> match
+  if (na <= 1e-12 || nb <= 1e-12) return 1; // One silent, one active -> mismatch
+  const sim = Math.max(0, Math.min(1, dot / Math.sqrt(na * nb)));
+  return 1 - sim;
+}
+
+export function barPairCost(audioBar, scoreBar, {
+  useBass = true,
+  useDrums = true,
+  useHarmony = false,
+  bassWeight = 0.38,
+  drumWeight = 0.32,
+  harmonyWeight = 0.42,
+  tempoWeight = 0.10,
+} = {}) {
+  let cost = 0;
+  let totalWeight = 0;
+
+  if (useBass) {
+    const actDiff = Math.abs((audioBar.bassActivity ?? 0) - (scoreBar.bassActivity ?? 0));
+    const chromaDist = cosineDistance(audioBar.bassChroma, scoreBar.bassChroma);
+    const onsetDist = cosineDistance(audioBar.bassOnsets, scoreBar.bassOnsets);
+    const bassCost = 0.60 * chromaDist + 0.22 * onsetDist + 0.18 * actDiff;
+    cost += bassWeight * bassCost;
+    totalWeight += bassWeight;
+  }
+
+  if (useDrums) {
+    const actDiff = Math.abs((audioBar.drumActivity ?? 0) - (scoreBar.drumActivity ?? 0));
+    const kickDist = cosineDistance(audioBar.drumKick, scoreBar.drumKick);
+    const snareDist = cosineDistance(audioBar.drumSnare, scoreBar.drumSnare);
+    const hatDist = cosineDistance(audioBar.drumHat, scoreBar.drumHat);
+    const onsetDist = cosineDistance(audioBar.drumOnsets, scoreBar.drumOnsets);
+    const drumCost = 0.30 * kickDist + 0.25 * snareDist + 0.15 * hatDist + 0.10 * onsetDist + 0.20 * actDiff;
+    cost += drumWeight * drumCost;
+    totalWeight += drumWeight;
+  }
+
+  if (useHarmony) {
+    const actDiff = Math.abs((audioBar.harmonyActivity ?? 0) - (scoreBar.harmonyActivity ?? 0));
+    const chromaDist = cosineDistance(audioBar.harmonyChroma, scoreBar.harmonyChroma);
+    const onsetDist = cosineDistance(audioBar.harmonyOnsets, scoreBar.harmonyOnsets);
+    const harmonyCost = 0.65 * chromaDist + 0.20 * onsetDist + 0.15 * actDiff;
+    cost += harmonyWeight * harmonyCost;
+    totalWeight += harmonyWeight;
+  }
+
+  // Tempo / bar-duration ratio consistency: anchors big tempo changes (e.g. 115 BPM -> 79 BPM) and odd meters.
+  if (tempoWeight > 0 && Number.isFinite(audioBar.relDuration) && Number.isFinite(scoreBar.relDuration)
+    && audioBar.relDuration > 0 && scoreBar.relDuration > 0) {
+    const logRatio = Math.abs(Math.log2(audioBar.relDuration / scoreBar.relDuration));
+    const durCost = Math.min(1, logRatio / 0.55);
+    cost += tempoWeight * durCost;
+    totalWeight += tempoWeight;
+  }
+
+  return totalWeight > 0 ? cost / totalWeight : 0.5;
+}
+
+function backtrackPath(ptr, N, endJ) {
+  const path = [];
+  let i = N - 1;
+  let j = endJ;
+  const cols = ptr._cols;
+  while (i >= 0 && j >= 0) {
+    path.push([i, j]);
+    const step = ptr[i * cols + j];
+    if (step === 0) break; // Start of subsequence
+    if (step === 1) { i -= 1; j -= 1; }      // (1, 1): 1 audio bar <-> 1 GP bar
+    else if (step === 2) { i -= 2; j -= 1; } // (2, 1): 2 audio bars <-> 1 GP bar (extra audio downbeat)
+    else if (step === 3) { i -= 1; j -= 2; } // (1, 2): 1 audio bar <-> 2 GP bars (missed audio downbeat)
+    else break;
+  }
+  path.reverse();
+  return path;
+}
+
+function medianOf(values, fallback = 1) {
+  const valid = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  if (!valid.length) return fallback;
+  const mid = Math.floor(valid.length / 2);
+  return valid.length % 2 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+}
+
+// Smooth ONLY isolated misplaced downbeats (opposite-sign jitter: one bar stretched >1.3x
+// immediately followed by one bar compressed <0.77x, or vice versa, so the surrounding bars
+// remain anchored). Never smooths across real sustained tempo changes!
+export function smoothAnomalousBarTimestamps(entries) {
+  const n = entries.length;
+  if (n < 3) return entries;
+
+  const scales = new Array(n - 1).fill(1);
+  for (let k = 0; k < n - 1; k++) {
+    const dt = entries[k + 1].barStartSec - entries[k].barStartSec;
+    const expected = Math.max(0.2, entries[k].scoreBar.expectedDurationSec ?? 2.0);
+    scales[k] = dt / expected;
+  }
+
+  for (let k = 1; k < n - 1; k++) {
+    const winStart = Math.max(0, k - 3);
+    const winEnd = Math.min(n - 1, k + 3);
+    const localScales = [];
+    for (let j = winStart; j < winEnd; j++) {
+      if (j !== k - 1 && j !== k) localScales.push(scales[j]);
+    }
+    const med = medianOf(localScales, 1);
+    const prevR = scales[k - 1] / med;
+    const nextR = scales[k] / med;
+
+    // Only repair true opposite-sign misplaced downbeats (long+short or short+long)
+    // whose combined span [k-1 .. k+1] is consistent with the local tempo!
+    const oppositeJitter = (prevR > 1.30 && nextR < 0.77) || (prevR < 0.77 && nextR > 1.30);
+    const pairAvg = 0.5 * (prevR + nextR);
+    if (oppositeJitter && pairAvg >= 0.80 && pairAvg <= 1.25) {
+      const ePrev = Math.max(0.2, entries[k - 1].scoreBar.expectedDurationSec ?? 2.0);
+      const eCurr = Math.max(0.2, entries[k].scoreBar.expectedDurationSec ?? 2.0);
+      const tLeft = entries[k - 1].barStartSec;
+      const tRight = entries[k + 1].barStartSec;
+      entries[k].barStartSec = tLeft + (tRight - tLeft) * (ePrev / (ePrev + eCurr));
+      entries[k].smoothed = true;
+      entries[k - 1].smoothed = true;
+      // Refresh local scales for subsequent checks.
+      scales[k - 1] = (entries[k].barStartSec - tLeft) / ePrev;
+      scales[k] = (tRight - entries[k].barStartSec) / eCurr;
+    }
+  }
+
+  for (let i = 0; i < n - 1; i++) {
+    entries[i].barEndSec = entries[i + 1].barStartSec;
+  }
+  return entries;
+}
+
+// Resolve DTW horizontal/vertical repeats into strictly monotonic, invertible sync points,
+// with stop-time outlier smoothing and TA5 intra-measure beat refinement using Beat This! beatsSec.
+export function pathToFlatSyncPoints(path, audioBars, scoreBars, costMatrix, {
+  globalOffsetSec = 0,
+  beatsSec = null,
+} = {}) {
+  const cols = scoreBars.length;
+  const gOffset = Number.isFinite(Number(globalOffsetSec)) ? Number(globalOffsetSec) : 0;
+
+  // Group by playIndex (j) and keep the pair with minimum local cost for each GP played bar.
+  const bestByScore = new Map();
+  for (const [i, j] of path) {
+    const c = costMatrix[i * cols + j];
+    const prev = bestByScore.get(j);
+    if (!prev || c < prev.cost) {
+      bestByScore.set(j, {audioIdx: i, playIdx: j, cost: c});
+    }
+  }
+
+  const ordered = [...bestByScore.values()].sort((a, b) => a.playIdx - b.playIdx);
+  const rawEntries = [];
+  let lastAudioIdx = -1;
+  let lastStartSec = -Infinity;
+
+  for (const item of ordered) {
+    if (item.audioIdx <= lastAudioIdx) continue;
+    const audioBar = audioBars[item.audioIdx];
+    const scoreBar = scoreBars[item.playIdx];
+    const startSec = audioBar.startSec;
+    if (startSec <= lastStartSec) continue;
+    lastAudioIdx = item.audioIdx;
+    lastStartSec = startSec;
+    rawEntries.push({
+      audioIdx: item.audioIdx,
+      audioBar,
+      scoreBar,
+      cost: item.cost,
+      barStartSec: startSec,
+      barEndSec: audioBar.endSec,
+      smoothed: false,
+    });
+  }
+
+  const entries = smoothAnomalousBarTimestamps(rawEntries);
+  const syncPoints = [];
+  const barQuality = [];
+  let lastMs = -1;
+  const hasBeats = Array.isArray(beatsSec) && beatsSec.length > 0;
+
+  for (const entry of entries) {
+    const {scoreBar, barStartSec, barEndSec, cost, smoothed, audioIdx} = entry;
+    const barStartMs = Math.max(0, Math.round((barStartSec + gOffset) * 1000));
+    if (barStartMs <= lastMs) continue;
+
+    lastMs = barStartMs;
+    syncPoints.push({
+      barIndex: scoreBar.barIndex,
+      barPosition: 0,
+      barOccurence: scoreBar.barOccurence,
+      millisecondOffset: barStartMs,
+    });
+
+    // TA5 intra-measure beat refinement: skip on smoothed stop-time bars, and only inject
+    // interior beats when ALL expected beats of the bar's time signature are present & near-uniform.
+    const barDur = barEndSec - barStartSec;
+    if (hasBeats && !smoothed && barDur > 0.25) {
+      const expectedBeats = Number.isInteger(scoreBar.timeSignatureNumerator) && scoreBar.timeSignatureNumerator >= 2
+        ? scoreBar.timeSignatureNumerator
+        : 4;
+      const expectedInner = expectedBeats - 1;
+      const beatDur = barDur / expectedBeats;
+      const margin = Math.min(0.12, beatDur * 0.25);
+      const innerBeats = beatsSec.filter(
+        (t) => t > barStartSec + margin && t < barEndSec - margin,
+      );
+      if (innerBeats.length === expectedInner && expectedBeats <= 8) {
+        const tolerance = beatDur * 0.28;
+        const allPlausible = innerBeats.every((t, k) => {
+          const expectedT = barStartSec + (k + 1) * beatDur;
+          return Math.abs(t - expectedT) <= tolerance;
+        });
+        if (allPlausible) {
+          for (let k = 0; k < innerBeats.length; k++) {
+            const beatMs = Math.max(0, Math.round((innerBeats[k] + gOffset) * 1000));
+            const barPosition = Number(((k + 1) / expectedBeats).toFixed(4));
+            if (beatMs > lastMs && barPosition > 0 && barPosition < 1) {
+              lastMs = beatMs;
+              syncPoints.push({
+                barIndex: scoreBar.barIndex,
+                barPosition,
+                barOccurence: scoreBar.barOccurence,
+                millisecondOffset: beatMs,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    barQuality.push({
+      playIndex: scoreBar.playIndex,
+      barIndex: scoreBar.barIndex,
+      barOccurence: scoreBar.barOccurence,
+      audioBarIndex: audioIdx,
+      audioSec: barStartSec + gOffset,
+      cost,
+      smoothed,
+      quality: Math.max(0, Math.min(1, 1 - cost)),
+      lowConfidence: cost > 0.55,
+    });
+  }
+
+  return {syncPoints, barQuality};
+}
+
+export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
+  useBass = true,
+  useDrums = true,
+  useHarmony = false,
+  bassWeight = 0.38,
+  drumWeight = 0.32,
+  harmonyWeight = 0.42,
+  tempoWeight = 0.10,
+  skipPenalty = 0.45,
+  preferEarlyStart = false,
+  lockedAnchor = null, // {audioBarIndex, playIndex}
+  globalOffsetSec = 0,
+  beatsSec = null,
+  maxCandidates = 5,
+} = {}) {
+  const N = audioBars?.length ?? 0;
+  const M = scoreBars?.length ?? 0;
+  if (!N || !M) {
+    return {valid: false, error: 'Données insuffisantes pour l’alignement DTW.', syncPoints: [], candidates: []};
+  }
+
+  const effectiveBass = Boolean(useBass);
+  const effectiveDrums = Boolean(useDrums);
+  const effectiveHarmony = Boolean(useHarmony);
+  const costMatrix = new Float32Array(N * M);
+
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < M; j++) {
+      let c = barPairCost(audioBars[i], scoreBars[j], {
+        useBass: effectiveBass,
+        useDrums: effectiveDrums,
+        useHarmony: effectiveHarmony,
+        bassWeight,
+        drumWeight,
+        harmonyWeight,
+        tempoWeight,
+      });
+      // Enforce locked anchor if provided: prohibit mismatched columns at the locked audio row.
+      if (lockedAnchor && i === lockedAnchor.audioBarIndex && j !== lockedAnchor.playIndex) {
+        c = 1e6;
+      }
+      costMatrix[i * M + j] = c;
+    }
+  }
+
+  const INF = 1e12;
+  const dp = new Float64Array(N * M).fill(INF);
+  const ptr = new Uint8Array(N * M);
+  ptr._cols = M;
+
+  // Subsequence DTW: row 0 can start at any score bar j.
+  // When aligning from the start of the song (t ≈ 0), apply a gentle prior beyond bar 2
+  // so DTW still freely skips a silent count-in bar (j=0..1) without shifting the song's
+  // opening forward onto bar 4+ just to avoid absorbing an intro hold/pickup.
+  for (let j = 0; j < M; j++) {
+    const startPrior = preferEarlyStart && !lockedAnchor && j > 1 ? 0.35 * (j - 1) : 0;
+    dp[j] = costMatrix[j] + startPrior;
+    ptr[j] = 0;
+  }
+
+  // Slope-constrained Itakura-style transitions {(1,1), (2,1), (1,2)} with additive skipPenalty:
+  // prevents unbounded bar skipping/acceleration on repetitive or quiet passages while still
+  // absorbing isolated missed/extra downbeats.
+  for (let i = 1; i < N; i++) {
+    for (let j = 0; j < M; j++) {
+      const c = costMatrix[i * M + j];
+      let best = INF;
+      let dir = 0;
+
+      // (1, 1): standard 1-to-1 bar step
+      if (j >= 1) {
+        const diag = dp[(i - 1) * M + (j - 1)] + c;
+        if (diag < best) { best = diag; dir = 1; }
+      }
+
+      // (2, 1): 2 audio bars -> 1 GP bar (absorbs an extra/false audio downbeat)
+      if (i >= 2 && j >= 1) {
+        const v2 = dp[(i - 2) * M + (j - 1)] + 0.5 * (costMatrix[(i - 1) * M + j] + c) + skipPenalty;
+        if (v2 < best) { best = v2; dir = 2; }
+      }
+
+      // (1, 2): 1 audio bar -> 2 GP bars (absorbs a missed audio downbeat)
+      if (j >= 2) {
+        const h2 = dp[(i - 1) * M + (j - 2)] + 0.5 * (costMatrix[i * M + (j - 1)] + c) + skipPenalty;
+        if (h2 < best) { best = h2; dir = 3; }
+      }
+
+      dp[i * M + j] = best;
+      ptr[i * M + j] = dir;
+    }
+  }
+
+  // Collect ranked distinct candidates by ending column j at row N - 1.
+  const endCosts = [];
+  for (let j = 0; j < M; j++) {
+    const val = dp[(N - 1) * M + j];
+    if (val < 1e5) endCosts.push({endJ: j, totalCost: val});
+  }
+  endCosts.sort((a, b) => a.totalCost - b.totalCost);
+
+  const candidates = [];
+  for (const entry of endCosts) {
+    const path = backtrackPath(ptr, N, entry.endJ);
+    const startPlayIndex = path[0][1];
+    // Keep candidates with distinct start positions (>= 2 bars apart).
+    if (candidates.some((cand) => Math.abs(cand.startPlayIndex - startPlayIndex) < 2)) continue;
+
+    const meanCost = entry.totalCost / Math.max(1, path.length);
+    const startScore = scoreBars[startPlayIndex];
+    const endScore = scoreBars[entry.endJ];
+    const {syncPoints, barQuality} = pathToFlatSyncPoints(path, audioBars, scoreBars, costMatrix, {
+      globalOffsetSec,
+      beatsSec,
+    });
+    if (!syncPoints.length) continue;
+
+    candidates.push({
+      rank: candidates.length + 1,
+      startPlayIndex,
+      endPlayIndex: entry.endJ,
+      startBar: startScore.barIndex + 1,
+      startOccurence: startScore.barOccurence,
+      endBar: endScore.barIndex + 1,
+      endOccurence: endScore.barOccurence,
+      meanCost,
+      quality: Math.max(0, Math.min(1, 1 - meanCost)),
+      syncPoints,
+      barQuality,
+      lowConfidenceCount: barQuality.filter((b) => b.lowConfidence).length,
+    });
+    if (candidates.length >= maxCandidates) break;
+  }
+
+  if (!candidates.length) {
+    return {valid: false, error: 'Aucun alignement cohérent trouvé avec ces contraintes.', syncPoints: [], candidates: []};
+  }
+
+  const best = candidates[0];
+  const second = candidates[1] ?? null;
+  const margin = second ? Math.max(0, second.meanCost - best.meanCost) : 1;
+  const ambiguous = Boolean(second && margin < 0.04);
+
+  return {
+    valid: true,
+    error: '',
+    best,
+    candidates,
+    margin,
+    ambiguous,
+    syncPoints: best.syncPoints,
+    barQuality: best.barQuality,
+    lockedAnchor: lockedAnchor ? {...lockedAnchor} : null,
+  };
+}

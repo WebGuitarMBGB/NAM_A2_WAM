@@ -1,0 +1,39 @@
+{
+  "package": "@coderline/alphatab",
+  "version": "1.9.0",
+  "license": "MPL-2.0",
+  "files": {
+    "alphaTab.min.mjs": {
+      "bytes": 4696,
+      "sha256": "789d30dc5ae71de634512266f869d7d2a55ae65c410630ab875caff3a2d4dff7"
+    },
+    "alphaTab.core.min.mjs": {
+      "bytes": 1205548,
+      "sha256": "bc8aa20762f4802d19a09b9864ca5ef27e98ce2586a318f7c03a9f7b479c4934"
+    },
+    "alphaTab.worker.min.mjs": {
+      "bytes": 1451,
+      "sha256": "cf4e01aed7e492bee5ac45f2fcc349ad07f0cac84a0a4371c02d89b6d5885847"
+    },
+    "font/Bravura.woff2": {
+      "bytes": 313348,
+      "sha256": "181e0e7c4889f9ad57dde0a11988fa61b941617aa499ecdb9dfd4713896c2b19"
+    },
+    "font/Bravura.woff": {
+      "bytes": 550388,
+      "sha256": "22a46a8480b8eecaa43ece95ec63b45599c8ef6d1ab24f0621834a8be01d4dd9"
+    },
+    "font/Bravura.otf": {
+      "bytes": 507976,
+      "sha256": "883a86a8cfe77db6597b8ef56b9cf6efb079b0631a283a323945a41f976fb483"
+    },
+    "font/Bravura-OFL.txt": {
+      "bytes": 4420,
+      "sha256": "c24929be7028026a65ee8894da1e3c36d2a4ccce0548d9ba8ba64509f46319ee"
+    },
+    "LICENSE": {
+      "bytes": 16901,
+      "sha256": "de981130586154b6ce2cf91528b9291789192d62234d0d7e6e41d085b8e1d351"
+    }
+  }
+}

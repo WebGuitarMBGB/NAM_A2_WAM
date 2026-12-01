@@ -17,6 +17,7 @@
     "dist:wasabi-amps": "node examples/WAP_amp_sims/michel/WAM/tools/build-dist.mjs",
     "install:wasabi-amps": "node examples/WAP_amp_sims/michel/WAM/tools/install-host.mjs",
     "prepare:direct-webnn": "node tools/prepare-direct-webnn.mjs",
+    "eval:tab-align": "node tools/eval-tab-align.mjs",
     "build": "./tools/build-static-distribution.sh"
   }
 }

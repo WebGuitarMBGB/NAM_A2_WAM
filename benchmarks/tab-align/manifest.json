@@ -1,0 +1,55 @@
+{
+  "schema": "fretwork.tab-align-benchmark",
+  "version": 1,
+  "thresholds": {
+    "passMedianMs": 120,
+    "passP95Ms": 250,
+    "regressionToleranceMs": 25
+  },
+  "songs": [
+    {
+      "id": "synthetic-groove",
+      "title": "Synthetic E1-G1-A1-C2 Groove (CI Fixture)",
+      "category": "synthetic-baseline",
+      "synthetic": true,
+      "scorePath": "tests/phase7/fixtures/test-groove.gp",
+      "notes": "Self-contained synthetic fixture with 1 silent intro bar + 4 active groove bars at 120 BPM. Always runs in CI without external copyrighted audio.",
+      "landmarks": [
+        { "bar": 1, "occ": 0, "sec": 0.50, "label": "Bar 1 (E1)" },
+        { "bar": 2, "occ": 0, "sec": 2.50, "label": "Bar 2 (G1)" },
+        { "bar": 3, "occ": 0, "sec": 4.50, "label": "Bar 3 (A1)" },
+        { "bar": 4, "occ": 0, "sec": 6.50, "label": "Bar 4 (C2)" }
+      ]
+    },
+    {
+      "id": "ratm-killing-in-the-name",
+      "title": "Rage Against The Machine - Killing In The Name",
+      "category": "tempo-changes-and-stoptime",
+      "scorePath": "tests/phase7/fixtures/rage_against_the_machine-killing_in_the_name.gp3",
+      "mediaDir": "benchmarks/tab-align/media/ratm-killing-in-the-name",
+      "gridPath": "benchmarks/tab-align/media/ratm-killing-in-the-name/grid.json",
+      "notes": "Major tempo changes (120 -> 88 -> 115 -> 79 -> 85 BPM), silent GP bar 1, and vocal-only stop-time breaks around bars 70-76. Verify landmark timestamps against your local audio in Studio.",
+      "landmarks": []
+    },
+    {
+      "id": "stones-miss-you",
+      "title": "The Rolling Stones - Miss You",
+      "category": "late-beatthis-onset-and-repetitive-groove",
+      "scorePath": "tests/phase7/fixtures/The Rolling Stones - Miss You (ver 2 by Moutardentube).gp5",
+      "mediaDir": "benchmarks/tab-align/media/stones-miss-you",
+      "gridPath": "benchmarks/tab-align/media/stones-miss-you/grid.json",
+      "notes": "Beat This! misses the first 2 active bars (0..4.52s) and emits transient every-beat downbeats at 138-165s; repetitive 4-bar Am7/Dm7 groove. Add 6-10 verified landmarks from Studio.",
+      "landmarks": []
+    },
+    {
+      "id": "u2-one",
+      "title": "U2 - One",
+      "category": "omitted-gp-bass-and-double-time-verse",
+      "scorePath": "tests/phase7/fixtures/U2 - One (ver 3 by TheEdge1996).gp5",
+      "mediaDir": "benchmarks/tab-align/media/u2-one",
+      "gridPath": "benchmarks/tab-align/media/u2-one/grid.json",
+      "notes": "Community GP5 omits bass for bars 1-36 (Eb tuning); Beat This! briefly flips to 2x tempo on quiet verse (21-35s). Relies on Guitar/Other harmony chroma and double-time guard.",
+      "landmarks": []
+    }
+  ]
+}
