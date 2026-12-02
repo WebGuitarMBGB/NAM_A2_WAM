@@ -272,7 +272,7 @@ export class ProjectsWorkspace extends EventTarget {
 
   async load() {
     this.recording?.clear();
-    this.accountLoadEpoch=(this.accountLoadEpoch??0)+1;
+    const epoch=this.accountLoadEpoch=(this.accountLoadEpoch??0)+1;
     this.saving = false;
     this.history?.clear();
     this.audioImportDialog?.close();
@@ -280,8 +280,13 @@ export class ProjectsWorkspace extends EventTarget {
     this.projects = [];
     this.presets = [];
     if (this.available && this.signedIn) {
-      try { [this.projects, this.presets] = await Promise.all([this.api.listProjects(), this.api.listPresets()]); }
-      catch (error) { this.report(`Projects not loaded: ${error.message}`, true); }
+      // A later load (the account changed meanwhile) wins: this answer is another user's.
+      let lists = null, failure = null;
+      try { lists = await Promise.all([this.api.listProjects(), this.api.listPresets()]); }
+      catch (error) { failure = error; }
+      if (epoch !== this.accountLoadEpoch) return;
+      if (lists) [this.projects, this.presets] = lists;
+      else this.report(`Projects not loaded: ${failure.message}`, true);
     }
     // Studio opens on Home; only a shared-project link (takeLinkedProject) opens one, once signed in.
     const linked = this.openLinked ? this.linkedProject() : null;

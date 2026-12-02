@@ -190,7 +190,11 @@ https://<APP_HOST>/rack/index.html
   without reloading and answers `rack-open`, and the sign-in tab closes; with
   no rack open, the tab goes to `/rack/`. A tab with other history cannot
   close itself (letter_opener in development opens the link in place): it
-  then says the rack is signed in. A used link reopened while signed in
+  then says the rack is signed in. A rack tab that missed the message (frozen
+  in the background, restored from the back/forward cache) asks `/api/me`
+  again when it is shown, and switches account if the cookie now belongs to
+  someone else. A rack tab whose account changes this way says so in its
+  status line ("Now signed in as …", "Signed out"). A used link reopened while signed in
   redirects to `/rack/`.
 
 ## Environment variables (production)

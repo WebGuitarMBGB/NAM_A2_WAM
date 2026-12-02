@@ -1,6 +1,6 @@
 import {SETTINGS_ORDER} from '../SettingsView.js';
 import AccountApi from './api.js';
-import Account from './Account.js';
+import Account, {accountChangeMessage} from './Account.js';
 import AccountFavorites, {encodeAsset} from './AccountFavorites.js';
 import AccountPanel from './AccountPanel.js';
 import LocalDataImport from './LocalDataImport.js';
@@ -80,7 +80,8 @@ export function setupAccount({NamPlugin, CabinetPlugin, ModelFavorites, ImpulseR
     };
     // PresetsPanel switches the rack on change (default when signing out, last
     // preset when signing in); the plugin GUIs need a nudge.
-    account.addEventListener('change', () => {
+    account.addEventListener('change', ({detail}) => {
+      if (detail.remote) report(accountChangeMessage(detail));
       accountSync = reloadGuis().then(() => offerImport()).catch((error) => report(`Account sync failed: ${error.message}`, true));
     });
     accountPanel = new AccountPanel({account, settings});
