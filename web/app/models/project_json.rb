@@ -7,7 +7,8 @@ module ProjectJson
     tracks ||= visible_tracks(project, viewer, project.tracks)
     { id: project.id, name: project.name, bpm: project.bpm, bpmSource: project.bpm_source, timeSignature: project.time_signature, owned: project.owned_by?(viewer),
       owner: { id: project.user.id, name: project.user.display_name }, trackCount: track_count || visible_track_count(project, tracks),
-      hasTablature: project.tablature.present?, duration: duration(tracks), createdAt: project.created_at, updatedAt: project.updated_at }
+      hasTablature: project.tablature.present?, tablatureSynced: project.tablature&.synced? || false,
+      duration: duration(tracks), createdAt: project.created_at, updatedAt: project.updated_at }
   end
 
   def full(project, viewer)
@@ -94,6 +95,7 @@ module ProjectJson
       barCount: tab.bar_count,
       synced: tab.synced?,
       visibleTrackIndices: tab.visible_track_indices || [],
+      viewState: tab.view_state || {},
       alignment: tab.alignment_json,
       fileUrl: Rails.application.routes.url_helpers.file_api_project_tablature_path(tab.project_id, v: tab.sha256),
       updatedAt: tab.updated_at,

@@ -15,6 +15,7 @@ class Api::ProjectTablaturesTest < ActionDispatch::IntegrationTest
       title: "Groove",
       barCount: 32,
       visibleTrackIndices: "[0,2]",
+      viewState: '{"zoom":1.15,"expanded":true,"staveProfile":"Tab"}',
     }
     assert_response :success
     tab = response.parsed_body
@@ -22,6 +23,7 @@ class Api::ProjectTablaturesTest < ActionDispatch::IntegrationTest
     assert_equal expected_sha, tab["sha256"]
     assert_equal false, tab["synced"]
     assert_equal [ 0, 2 ], tab["visibleTrackIndices"]
+    assert_equal({ "zoom" => 1.15, "expanded" => true, "staveProfile" => "Tab" }, tab["viewState"])
     assert_nil tab["alignment"]
     assert tab["fileUrl"].present?
 
@@ -29,6 +31,7 @@ class Api::ProjectTablaturesTest < ActionDispatch::IntegrationTest
     get api_project_path(project)
     assert_response :success
     assert_equal true, response.parsed_body["hasTablature"]
+    assert_equal false, response.parsed_body["tablatureSynced"]
     assert_equal "groove.gp5", response.parsed_body.dig("tablature", "fileName")
 
     get tab["fileUrl"]

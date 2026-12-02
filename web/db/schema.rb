@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_101500) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -123,6 +123,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_100000) do
     t.json "alignment_json"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.json "view_state", default: {}, null: false
     t.index ["project_id"], name: "index_project_tablatures_on_project_id", unique: true
   end
 

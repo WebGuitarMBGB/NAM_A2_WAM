@@ -49,12 +49,14 @@ export function classifyTrackFamily(track) {
 
 export function defaultSelectedTrackIndices(tracks) {
   if (!Array.isArray(tracks) || !tracks.length) return [];
+  // Prefer Guitar (or Rhythm Guitar) for learners, while DTW still analyzes bass + drums + harmony under the hood.
+  const guitars = tracks.filter((t) => t.family === 'guitar');
+  if (guitars.length) {
+    const rhythmOrLead = guitars.find((t) => /\b(rhythm|rythm|lead|guitar\s*1|guitare\s*1)\b/iu.test(t.name || '')) ?? guitars[0];
+    return [rhythmOrLead.index];
+  }
   const bass = tracks.find((t) => t.family === 'bass');
-  const drums = tracks.find((t) => t.family === 'drums');
-  const picked = [];
-  if (bass) picked.push(bass.index);
-  if (drums && drums.index !== bass?.index) picked.push(drums.index);
-  if (picked.length) return picked;
+  if (bass) return [bass.index];
   return [tracks[0].index];
 }
 

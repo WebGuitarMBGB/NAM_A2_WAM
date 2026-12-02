@@ -129,7 +129,7 @@ export default class AccountApi {
   // A member removes their own access.
   leaveProject(projectId) { return this.request('DELETE', `${projectPath(projectId)}/shares/mine`); }
 
-  saveProjectTablature(projectId, {file = null, fileName = '', title = '', barCount = 0, visibleTrackIndices = [], alignment = null} = {}) {
+  saveProjectTablature(projectId, {file = null, fileName = '', title = '', barCount = 0, visibleTrackIndices = [], viewState = {}, alignment = null} = {}) {
     if (file) {
       const form = new FormData();
       form.append('file', file, fileName || file.name || 'tablature.gp');
@@ -137,6 +137,7 @@ export default class AccountApi {
       form.append('title', title || '');
       form.append('barCount', String(barCount || 0));
       form.append('visibleTrackIndices', JSON.stringify(visibleTrackIndices || []));
+      form.append('viewState', JSON.stringify(viewState || {}));
       form.append('alignment', alignment ? JSON.stringify(alignment) : '');
       return this.request('PUT', `${projectPath(projectId)}/tablature`, form);
     }
@@ -144,6 +145,7 @@ export default class AccountApi {
       title,
       barCount,
       visibleTrackIndices,
+      viewState,
       alignment,
     });
   }

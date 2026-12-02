@@ -39,6 +39,20 @@ class Api::Projects::TablaturesController < Api::BaseController
       parsed = raw_indices.is_a?(String) ? JSON.parse(raw_indices) : raw_indices
       tablature.visible_track_indices = Array(parsed).map(&:to_i).uniq
     end
+    if payload.key?(:viewState) || payload.key?("viewState")
+      raw_vs = payload[:viewState] || payload["viewState"]
+      vs = raw_vs.is_a?(String) ? (raw_vs.blank? ? {} : JSON.parse(raw_vs)) : (raw_vs.is_a?(Hash) ? raw_vs : {})
+      clean_vs = {}
+      if vs["zoom"].present?
+        z = vs["zoom"].to_f
+        clean_vs["zoom"] = z if z >= 0.4 && z <= 2.5
+      end
+      clean_vs["expanded"] = ActiveModel::Type::Boolean.new.cast(vs["expanded"]) if vs.key?("expanded")
+      if %w[Default ScoreTab Tab Score].include?(vs["staveProfile"].to_s)
+        clean_vs["staveProfile"] = vs["staveProfile"].to_s
+      end
+      tablature.view_state = clean_vs
+    end
     if payload.key?(:alignment) || payload.key?("alignment")
       raw_align = payload[:alignment]
       raw_align = payload["alignment"] if raw_align.nil? && payload.key?("alignment")

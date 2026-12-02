@@ -99,18 +99,18 @@ test('TA1 describeScore classifies bass/drums/guitar, formats tunings, and pre-s
 
   assert.equal(info.tracks[0].family, 'bass');
   assert.equal(info.tracks[0].tuningLabel, 'E1 A1 D2 G2');
-  assert.equal(info.tracks[0].defaultSelected, true);
+  assert.equal(info.tracks[0].defaultSelected, false);
 
   assert.equal(info.tracks[1].family, 'drums');
   assert.equal(info.tracks[1].isPercussion, true);
   assert.equal(info.tracks[1].tuningLabel, '');
-  assert.equal(info.tracks[1].defaultSelected, true);
+  assert.equal(info.tracks[1].defaultSelected, false);
 
   assert.equal(info.tracks[2].family, 'guitar');
   assert.equal(info.tracks[2].tuningLabel, 'E2 A2 D3 G3 B3 E4');
-  assert.equal(info.tracks[2].defaultSelected, false);
+  assert.equal(info.tracks[2].defaultSelected, true);
 
-  assert.deepEqual(info.defaultSelectedIndices, [0, 1]);
+  assert.deepEqual(info.defaultSelectedIndices, [2]);
   assert.equal(midiNoteToName(40), 'E2');
   assert.equal(formatTuning([64, 59, 55, 50, 45, 40], false), 'E2 A2 D3 G3 B3 E4');
   assert.equal(classifyTrackFamily({name: 'Synth Pad', staves: [{}], playbackInfo: {program: 89}}).family, 'keys');

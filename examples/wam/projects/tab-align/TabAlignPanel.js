@@ -1218,9 +1218,12 @@ export class TabAlignPanel {
     }
   }
 
-  setExpanded(expanded) {
-    this.expanded = Boolean(expanded) && this.open;
+  setExpanded(expanded, {silent = false} = {}) {
+    const next = Boolean(expanded) && this.open;
+    const changed = next !== this.expanded;
+    this.expanded = next;
     this.renderState();
+    if (changed && !silent && this.scoreInfo) this.markTabDirty();
     if (this.api && this.score) {
       globalThis.requestAnimationFrame?.(() => {
         try { this.api?.render(); } catch {}
@@ -1275,6 +1278,7 @@ export class TabAlignPanel {
     if (this.beatReadoutEl) this.beatReadoutEl.textContent = 'Position : —';
     this.showError('');
     this.renderAlignmentWarnings([]);
+    if (this.expanded) this.setExpanded(false, {silent: true});
     if (markDeleted && this.savedTablature) {
       this.pendingDelete = true;
       this.tabDirty = true;
@@ -1309,6 +1313,18 @@ export class TabAlignPanel {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (epoch !== this.projectLoadEpoch || this.destroyed) return;
+      const vs = tab.viewState && typeof tab.viewState === 'object' ? tab.viewState : {};
+      if (Number.isFinite(Number(vs.zoom)) && Number(vs.zoom) >= 0.4 && Number(vs.zoom) <= 2.5) {
+        this.zoom = Number(vs.zoom);
+        if (this.zoomSelect) this.zoomSelect.value = String(this.zoom);
+      }
+      if (typeof vs.staveProfile === 'string' && ['Default', 'ScoreTab', 'Tab', 'Score'].includes(vs.staveProfile)) {
+        this.staveProfileKey = vs.staveProfile;
+        if (this.profileSelect) this.profileSelect.value = this.staveProfileKey;
+      }
+      if (typeof vs.expanded === 'boolean') {
+        this.setExpanded(vs.expanded, {silent: true});
+      }
       await this.loadBytes(bytes, {
         fileName: tab.fileName || 'tablature.gp',
         visibleTrackIndices: Array.isArray(tab.visibleTrackIndices) ? tab.visibleTrackIndices : null,
@@ -1360,6 +1376,11 @@ export class TabAlignPanel {
       title: this.scoreInfo.title,
       barCount: this.scoreInfo.barCount,
       visibleTrackIndices: [...this.selectedTrackIndices],
+      viewState: {
+        zoom: this.zoom,
+        expanded: this.expanded,
+        staveProfile: this.staveProfileKey,
+      },
       alignment,
     });
     this.savedTablature = savedTab;
@@ -1663,6 +1684,7 @@ export class TabAlignPanel {
   setZoom(scale) {
     if (!Number.isFinite(scale) || scale < 0.4 || scale > 2.5) return;
     this.zoom = scale;
+    if (this.scoreInfo) this.markTabDirty();
     if (!this.api) return;
     this.api.settings.display.scale = scale;
     this.api.updateSettings();
@@ -1671,6 +1693,7 @@ export class TabAlignPanel {
 
   setStaveProfile(profileKey) {
     this.staveProfileKey = profileKey;
+    if (this.scoreInfo) this.markTabDirty();
     if (!this.api || !this.alphaTab) return;
     const profile = this.alphaTab.StaveProfile[profileKey] ?? this.alphaTab.StaveProfile.Default;
     this.api.settings.display.staveProfile = profile;

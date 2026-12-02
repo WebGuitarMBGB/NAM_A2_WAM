@@ -500,6 +500,9 @@ export class ProjectsWorkspace extends EventTarget {
         project.tablature = tablature;
         saved.hasTablature = Boolean(tablature);
         project.hasTablature = Boolean(tablature);
+        saved.tablatureSynced = Boolean(tablature?.synced);
+        project.tablatureSynced = Boolean(tablature?.synced);
+        this.replaceSummary(project);
       }
       if (this.pendingSeparation) {
         const c = this.separation, result = c.result;
@@ -1295,7 +1298,7 @@ export class ProjectsWorkspace extends EventTarget {
     if (home.hidden) return home.replaceChildren();
     const table = element('table', {className: 'studio-projects'});
     const head = element('tr');
-    head.append(...['Title', 'Created by', 'Created', 'Tracks', 'BPM', 'Duration'].map((label) => element('th', {scope: 'col', textContent: label})));
+    head.append(...['Title', 'Created by', 'Created', 'Tracks', 'Tab', 'BPM', 'Duration'].map((label) => element('th', {scope: 'col', textContent: label})));
     table.append(element('thead'), element('tbody'));
     table.tHead.append(head);
     for (const project of this.projects) {
@@ -1304,9 +1307,18 @@ export class ProjectsWorkspace extends EventTarget {
       open.onclick = () => void this.open(project.id);
       row.onclick = (event) => { if (!event.target.closest('button, tl-button')) void this.open(project.id); };
       const created = project.createdAt ? new Date(project.createdAt) : null;
+      let tabCell = '—';
+      if (project.hasTablature) {
+        const badge = document.createElement('tl-badge');
+        badge.setAttribute('variant', 'eyebrow');
+        badge.setAttribute('tone', project.tablatureSynced ? 'success' : 'neutral');
+        badge.setAttribute('title', project.tablatureSynced ? 'Tablature Guitar Pro synchronisée' : 'Tablature Guitar Pro (non alignée)');
+        badge.textContent = project.tablatureSynced ? 'Tab ✓' : 'Tab';
+        tabCell = badge;
+      }
       const cells = [open, project.owned ? 'You' : project.owner?.name || 'Another user',
         created && !Number.isNaN(created.getTime()) ? created.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'}) : '—',
-        String(projectTrackCount(project)), project.bpm ? String(project.bpm) : '—', Number.isFinite(project.duration) ? formatDuration(project.duration) : '—'];
+        String(projectTrackCount(project)), tabCell, project.bpm ? String(project.bpm) : '—', Number.isFinite(project.duration) ? formatDuration(project.duration) : '—'];
       row.append(...cells.map((content) => { const cell = element('td'); cell.append(content); return cell; }));
       table.tBodies[0].append(row);
     }
@@ -1491,7 +1503,9 @@ export class ProjectsWorkspace extends EventTarget {
   replaceSummary(project) {
     const index = this.projects.findIndex((entry) => entry.id === project.id);
     if (index >= 0) this.projects[index] = {...this.projects[index], name: this.saved?.name ?? project.name, bpm: this.saved?.bpm ?? project.bpm,
-      tracks: undefined, activeSeparationId: project.activeSeparationId, trackCount: projectTrackCount(project)};
+      tracks: undefined, activeSeparationId: project.activeSeparationId, trackCount: projectTrackCount(project),
+      hasTablature: project.hasTablature ?? this.projects[index].hasTablature,
+      tablatureSynced: project.tablatureSynced ?? this.projects[index].tablatureSynced};
   }
 
   linkedProject() {
