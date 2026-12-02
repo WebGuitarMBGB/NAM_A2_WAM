@@ -141,6 +141,16 @@ location /rack/ {
 Rack assets have no digests, so they are sent with `Cache-Control: public,
 no-cache` (cheap 304 revalidation; a deploy never mixes old and new modules).
 
+The rack page (`/rack/`, which embeds the signed-in user), `/api/me` and every
+`/api/*` JSON answer, refusals included, are sent with `Cache-Control:
+no-store` (`ApplicationController#forbid_storage`). Chrome restores a
+discarded tab, and goes back or forward, from its disk cache without asking
+the server, however old the copy: a tab left in the background once showed a
+project list from a week before. no-store keeps these answers out of the cache
+and drops a copy stored earlier. Saved audio (`/api/backing_tracks/:id/audio`,
+track audio) keeps `private, max-age=3600`. Regression check:
+`test/integration/no_store_test.rb`.
+
 Under `require-corp`, any cross-origin subresource needs CORS or CORP: the
 TONE3000 artwork is loaded with `crossorigin="anonymous"`; keep doing so for
 any new third-party image. Check with `window.crossOriginIsolated === true` in
