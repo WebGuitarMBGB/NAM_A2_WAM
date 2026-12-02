@@ -6,6 +6,7 @@ class Project < ApplicationRecord
   has_many :shares, class_name: "ProjectShare", dependent: :delete_all
   has_many :shared_with, through: :shares, source: :user
   has_many :invitations, class_name: "ProjectInvitation", dependent: :delete_all
+  has_one :tablature, class_name: "ProjectTablature", dependent: :destroy
 
   normalizes :name, with: ->(name) { name.squish }
   validates :name, presence: true, length: { maximum: 120 }

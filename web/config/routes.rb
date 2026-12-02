@@ -61,6 +61,9 @@ Rails.application.routes.draw do
         delete :mine, on: :collection, action: :leave
       end
       resources :invitations, only: %i[update destroy], module: :projects
+      resource :tablature, only: %i[update destroy], module: :projects do
+        get :file, on: :member
+      end
     end
   end
 end

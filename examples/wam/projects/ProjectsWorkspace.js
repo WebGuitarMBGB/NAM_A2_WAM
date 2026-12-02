@@ -262,7 +262,7 @@ export class ProjectsWorkspace extends EventTarget {
   // Unsaved edits the user may save (a viewer saves their own mix).
   get dirty() {
     if (!this.project || !this.saved) return false;
-    return Boolean(this.recording?.pending.size || this.recording?.loopReview) || Boolean(this.hasPendingSoundExport?.()) || this.project.name !== this.saved.name || this.project.bpm !== this.saved.bpm || this.project.bpmSource !== this.saved.bpmSource || signatureOf(this.project.timeSignature) !== signatureOf(this.saved.timeSignature)
+    return Boolean(this.recording?.pending.size || this.recording?.loopReview) || Boolean(this.hasPendingSoundExport?.()) || Boolean(this.tabAlign?.dirty) || this.project.name !== this.saved.name || this.project.bpm !== this.saved.bpm || this.project.bpmSource !== this.saved.bpmSource || signatureOf(this.project.timeSignature) !== signatureOf(this.saved.timeSignature)
       || (this.canReorder && orderChanged(this.saved.tracks, this.project.tracks)) || this.trackEdits().savable.length > 0 || this.trackEdits().ownMix.length > 0;
   }
 
@@ -494,6 +494,13 @@ export class ProjectsWorkspace extends EventTarget {
         project.tracks = project.tracks.map((entry) => (entry.id === id ? {...entry, sharedMix: track.sharedMix} : entry));
       }
       if (edits.ownMix.length) this.syncSeparationTracks();
+      if (this.owned && this.tabAlign?.dirty) {
+        const {tablature} = await this.tabAlign.saveToProject(project.id);
+        saved.tablature = tablature;
+        project.tablature = tablature;
+        saved.hasTablature = Boolean(tablature);
+        project.hasTablature = Boolean(tablature);
+      }
       if (this.pendingSeparation) {
         const c = this.separation, result = c.result;
         const full = await this.persistence.save(result, c.models.find(model => model.id === result.modelId), c.effectiveBackend ?? c.backend,

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_100000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -111,6 +111,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_100000) do
     t.index ["project_id", "user_id"], name: "index_project_shares_on_project_id_and_user_id", unique: true
     t.index ["project_id"], name: "index_project_shares_on_project_id"
     t.index ["user_id"], name: "index_project_shares_on_user_id"
+  end
+
+  create_table "project_tablatures", force: :cascade do |t|
+    t.integer "project_id", null: false
+    t.string "file_name", null: false
+    t.string "sha256", null: false
+    t.string "title", default: "", null: false
+    t.integer "bar_count", default: 0, null: false
+    t.json "visible_track_indices", default: [], null: false
+    t.json "alignment_json"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["project_id"], name: "index_project_tablatures_on_project_id", unique: true
   end
 
   create_table "projects", force: :cascade do |t|
@@ -262,6 +275,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_100000) do
   add_foreign_key "project_invitations", "projects", on_delete: :cascade
   add_foreign_key "project_shares", "projects", on_delete: :cascade
   add_foreign_key "project_shares", "users"
+  add_foreign_key "project_tablatures", "projects"
   add_foreign_key "projects", "separations", column: "active_separation_id", on_delete: :nullify
   add_foreign_key "projects", "users"
   add_foreign_key "recording_revisions", "tracks"

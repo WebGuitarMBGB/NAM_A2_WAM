@@ -7,7 +7,7 @@ module ProjectJson
     tracks ||= visible_tracks(project, viewer, project.tracks)
     { id: project.id, name: project.name, bpm: project.bpm, bpmSource: project.bpm_source, timeSignature: project.time_signature, owned: project.owned_by?(viewer),
       owner: { id: project.user.id, name: project.user.display_name }, trackCount: track_count || visible_track_count(project, tracks),
-      duration: duration(tracks), createdAt: project.created_at, updatedAt: project.updated_at }
+      hasTablature: project.tablature.present?, duration: duration(tracks), createdAt: project.created_at, updatedAt: project.updated_at }
   end
 
   def full(project, viewer)
@@ -27,6 +27,7 @@ module ProjectJson
     json[:activeSeparationId] = project.active_separation_id
     json[:shares] = project.shares.includes(:user).order(:created_at).map { |share| self.share(share) } if json[:owned]
     json[:invitations] = project.invitations.order(:created_at).map { |invitation| self.invitation(invitation) } if json[:owned]
+    json[:tablature] = self.tablature(project.tablature)
     json
   end
 
@@ -80,6 +81,23 @@ module ProjectJson
   # An invitation to an email with no account yet: listed with the shares, pending.
   def invitation(invitation)
     { id: invitation.id, email: invitation.email, role: invitation.role, pending: true }
+  end
+
+  def tablature(tab)
+    return nil unless tab&.file&.attached?
+
+    {
+      id: tab.id,
+      fileName: tab.file_name,
+      sha256: tab.sha256,
+      title: tab.title,
+      barCount: tab.bar_count,
+      synced: tab.synced?,
+      visibleTrackIndices: tab.visible_track_indices || [],
+      alignment: tab.alignment_json,
+      fileUrl: Rails.application.routes.url_helpers.file_api_project_tablature_path(tab.project_id, v: tab.sha256),
+      updatedAt: tab.updated_at,
+    }
   end
 
   private

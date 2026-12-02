@@ -119,13 +119,18 @@ export class TabAlignPanel {
     this.gridBeatShift = 0;
     this.gridStartBar = 1;
 
-    // TA4 / TA5 DTW & serialization state
+    // TA4 / TA5 / TA6 DTW, serialization & Rails persistence state
     this.playedBars = [];
     this.dtwResult = null;
     this.selectedCandidateIndex = 0;
     this.lockedAnchor = null;
     this.activeSyncPoints = [];
     this.currentWindowProgress = {index: 1, count: 1};
+    this.loadedFile = null;
+    this.savedTablature = null;
+    this.tabDirty = false;
+    this.pendingDelete = false;
+    this.projectLoadEpoch = 0;
 
     this.toggleButton = root.getElementById?.('projectTablature') ?? null;
     this.panelEl = root.getElementById?.('studioTabPanel') ?? null;
@@ -210,6 +215,15 @@ export class TabAlignPanel {
     }, 'Options');
     this.alignToggleBtn.onclick = () => this.setAlignmentDrawerOpen(!this.alignmentDrawerOpen);
 
+    this.removeBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn tab-align-btn-ghost',
+      id: 'tabAlignRemoveBtn',
+      title: 'Retirer la tablature de ce projet',
+      hidden: true,
+    }, 'Retirer');
+    this.removeBtn.onclick = () => this.removeTablature();
+
     this.expandBtn = el('button', {
       type: 'button',
       className: 'tab-align-btn',
@@ -234,6 +248,7 @@ export class TabAlignPanel {
         this.loadBtn,
         this.quickAlignBtn,
         this.alignToggleBtn,
+        this.removeBtn,
         this.expandBtn,
         this.closeBtn,
       ),
@@ -970,6 +985,7 @@ export class TabAlignPanel {
       scoreHasDrums: this.lastScoreFeat?.hasDrums ?? true,
     });
     this.renderAlignmentWarnings(warnings);
+    this.markTabDirty();
   }
 
   renderAlignmentWarnings(warnings = []) {
@@ -1039,6 +1055,7 @@ export class TabAlignPanel {
       this.statusBadge.textContent = `Aligné (JSON · ${parsed.syncPoints.length} pts)`;
       this.beatStatusEl.classList.remove('is-error');
       this.beatStatusEl.textContent = `Alignement JSON importé (${parsed.syncPoints.length} points vérifiés).`;
+      this.markTabDirty();
     } catch (error) {
       this.showError(`Échec de l’import JSON : ${error?.message || error}`);
     }
@@ -1211,23 +1228,170 @@ export class TabAlignPanel {
     }
   }
 
-  onProjectChange(project) {
-    const nextId = project?.id ?? null;
-    if (nextId === this.currentProjectId) return;
-    this.currentProjectId = nextId;
+  get dirty() {
+    return Boolean(this.enabled && this.workspace?.owned && this.tabDirty);
+  }
+
+  markTabDirty() {
+    if (!this.workspace?.owned) return;
+    if (!this.tabDirty) {
+      this.tabDirty = true;
+      this.workspace?.renderHeader?.();
+    }
+  }
+
+  clearScore({markDeleted = false} = {}) {
     if (this.analysisBusy) this.cancelBeatThisAnalysis();
     this.sync?.stopTracking();
+    this.sync?.setScoreReady(false);
     this.gridClick?.reset();
     this.beatGridRaw = null;
     this.beatGridProposal = null;
     this.dtwResult = null;
     this.lockedAnchor = null;
+    this.playedBars = [];
+    this.activeSyncPoints = [];
+    this.score = null;
+    this.scoreInfo = null;
+    this.loadedFile = null;
+    this.lastScoreFeat = null;
+    this.syncApplied = false;
+    this.selectedTrackIndices.clear();
+    if (this.api) {
+      try { this.api.destroy(); } catch {}
+      this.api = null;
+    }
+    this.sync?.attachApi(null);
+    if (this.scoreSurfaceEl) this.scoreSurfaceEl.replaceChildren();
+    if (this.tracksListEl) this.tracksListEl.replaceChildren();
     if (this.gridControlsEl) this.gridControlsEl.hidden = true;
     if (this.dtwControlsEl) this.dtwControlsEl.hidden = true;
-    this.syncApplied = false;
-    if (this.scoreInfo) {
-      this.statusBadge.textContent = 'Prêt (repères à vérifier)';
+    if (this.toolbarEl) this.toolbarEl.hidden = true;
+    if (this.noTracksStateEl) this.noTracksStateEl.hidden = true;
+    if (this.emptyStateEl) this.emptyStateEl.hidden = false;
+    if (this.removeBtn) this.removeBtn.hidden = true;
+    if (this.titleEl) { this.titleEl.textContent = 'Tablature Guitar Pro'; this.titleEl.title = ''; }
+    if (this.statusBadge) this.statusBadge.textContent = 'Aucune partition';
+    if (this.beatReadoutEl) this.beatReadoutEl.textContent = 'Position : —';
+    this.showError('');
+    this.renderAlignmentWarnings([]);
+    if (markDeleted && this.savedTablature) {
+      this.pendingDelete = true;
+      this.tabDirty = true;
+      this.workspace?.renderHeader?.();
+    } else if (!markDeleted) {
+      this.pendingDelete = false;
+      this.tabDirty = false;
     }
+  }
+
+  removeTablature() {
+    if (!this.scoreInfo) return;
+    const hadSaved = Boolean(this.savedTablature);
+    this.clearScore({markDeleted: hadSaved});
+    if (!hadSaved) {
+      this.tabDirty = false;
+      this.workspace?.renderHeader?.();
+    }
+    if (this.beatStatusEl) {
+      this.beatStatusEl.textContent = hadSaved
+        ? 'Tablature retirée. Cliquez sur Save project pour enregistrer la suppression.'
+        : 'Tablature retirée.';
+    }
+  }
+
+  async restoreSavedTablature(tab, epoch) {
+    if (!tab?.fileUrl) return;
+    this.statusBadge.textContent = 'Chargement…';
+    this.showError('');
+    try {
+      const response = await fetch(tab.fileUrl, {credentials: 'same-origin'});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (epoch !== this.projectLoadEpoch || this.destroyed) return;
+      await this.loadBytes(bytes, {
+        fileName: tab.fileName || 'tablature.gp',
+        visibleTrackIndices: Array.isArray(tab.visibleTrackIndices) ? tab.visibleTrackIndices : null,
+        savedAlignment: tab.alignment ?? null,
+        fromServer: true,
+      });
+    } catch (error) {
+      if (epoch !== this.projectLoadEpoch || this.destroyed) return;
+      this.showError(`Impossible de charger la tablature enregistrée : ${error?.message || error}`);
+      this.statusBadge.textContent = 'Erreur';
+    }
+  }
+
+  async saveToProject(projectId) {
+    if (!this.workspace?.owned || !this.tabDirty) {
+      return {tablature: this.savedTablature, unsynced: false};
+    }
+    if (this.pendingDelete) {
+      await this.workspace.api.deleteProjectTablature(projectId);
+      this.savedTablature = null;
+      this.pendingDelete = false;
+      this.tabDirty = false;
+      return {tablature: null, unsynced: false};
+    }
+    if (!this.scoreInfo) {
+      this.tabDirty = false;
+      return {tablature: this.savedTablature, unsynced: false};
+    }
+
+    const alignment = this.activeSyncPoints?.length
+      ? serializeAlignmentMap({
+        project: this.workspace?.project ?? null,
+        scoreInfo: this.scoreInfo,
+        selectedTrackIndices: [...this.selectedTrackIndices],
+        beatGridRaw: this.beatGridRaw,
+        dtwResult: this.dtwResult,
+        candidateIndex: this.selectedCandidateIndex,
+        syncPoints: this.activeSyncPoints,
+        corrections: {
+          globalOffsetMs: this.globalOffsetMs,
+          lockedAnchor: this.lockedAnchor,
+        },
+      })
+      : null;
+
+    const savedTab = await this.workspace.api.saveProjectTablature(projectId, {
+      file: this.loadedFile,
+      fileName: this.scoreInfo.fileName,
+      title: this.scoreInfo.title,
+      barCount: this.scoreInfo.barCount,
+      visibleTrackIndices: [...this.selectedTrackIndices],
+      alignment,
+    });
+    this.savedTablature = savedTab;
+    this.loadedFile = null;
+    this.pendingDelete = false;
+    this.tabDirty = false;
+
+    if (!savedTab?.synced) {
+      this.renderAlignmentWarnings([{
+        code: 'unsynced-saved',
+        severity: 'info',
+        message: 'Tablature enregistrée avec le projet sans synchronisation. Cliquez sur Aligner pour la synchroniser avec l’audio.',
+      }]);
+    }
+    return {tablature: savedTab, unsynced: !savedTab?.synced};
+  }
+
+  onProjectChange(project) {
+    const nextId = project?.id ?? null;
+    if (nextId === this.currentProjectId) return;
+    this.currentProjectId = nextId;
+    const epoch = ++this.projectLoadEpoch;
+    this.savedTablature = project?.tablature ?? null;
+    this.clearScore({markDeleted: false});
+
+    if (project?.tablature?.fileUrl) {
+      if (!this.open) this.setOpen(true);
+      void this.restoreSavedTablature(project.tablature, epoch);
+    } else if (this.open) {
+      this.setOpen(false);
+    }
+
     if (this.alignmentDrawerOpen) this.refreshAudioSources();
     this.renderState();
   }
@@ -1317,8 +1481,12 @@ export class TabAlignPanel {
       this.showError(`Impossible de lire le fichier « ${file.name} » : ${error.message}`);
       return false;
     }
-    if (!bytes.length) {
-      this.showError(`Le fichier « ${file.name} » est vide.`);
+    return this.loadBytes(bytes, {fileName: file.name, file, fromServer: false});
+  }
+
+  async loadBytes(bytes, {fileName = 'tablature.gp', file = null, visibleTrackIndices = null, savedAlignment = null, fromServer = false} = {}) {
+    if (!bytes?.length) {
+      this.showError(`Le fichier « ${fileName} » est vide.`);
       return false;
     }
 
@@ -1340,24 +1508,37 @@ export class TabAlignPanel {
         throw new Error('La partition ne contient aucune piste ou mesure exploitable.');
       }
     } catch (error) {
-      this.showError(`Fichier Guitar Pro invalide (« ${file.name} ») : ${error?.message || 'format non reconnu'}. La partition précédente est conservée.`);
+      this.showError(`Fichier Guitar Pro invalide (« ${fileName} ») : ${error?.message || 'format non reconnu'}. La partition précédente est conservée.`);
       this.statusBadge.textContent = this.scoreInfo ? 'Prêt' : 'Fichier invalide';
       return false;
     }
 
     const hash = await sha256Hex(bytes);
-    const info = describeScore(previewScore, {fileName: file.name, sha256: hash});
-    this.pendingMeta = {fileName: file.name, sha256: hash, info};
+    const info = describeScore(previewScore, {fileName, sha256: hash});
+    const initialTracks = Array.isArray(visibleTrackIndices) && visibleTrackIndices.length
+      ? visibleTrackIndices.filter((idx) => info.tracks.some((t) => t.index === idx))
+      : info.defaultSelectedIndices;
+    const renderTracks = initialTracks.length ? initialTracks : info.defaultSelectedIndices;
+
+    this.pendingMeta = {
+      fileName,
+      sha256: hash,
+      info,
+      file: fromServer ? null : (file ?? new File([bytes], fileName, {type: 'application/octet-stream'})),
+      visibleTrackIndices: renderTracks,
+      savedAlignment,
+      fromServer,
+    };
     this.statusBadge.textContent = 'Rendu…';
 
     try {
-      const ok = this.api.load(bytes, info.defaultSelectedIndices);
+      const ok = this.api.load(bytes, renderTracks);
       if (ok === false) {
         throw new Error('alphaTab a refusé le chargement du fichier.');
       }
       return true;
     } catch (error) {
-      this.showError(`Échec du chargement de « ${file.name} » : ${error?.message || error}`);
+      this.showError(`Échec du chargement de « ${fileName} » : ${error?.message || error}`);
       this.statusBadge.textContent = this.scoreInfo ? 'Prêt' : 'Erreur';
       return false;
     }
@@ -1372,22 +1553,65 @@ export class TabAlignPanel {
     this.scoreInfo = describeScore(score, meta);
     this.pendingMeta = null;
 
-    this.selectedTrackIndices = new Set(this.scoreInfo.defaultSelectedIndices);
+    this.loadedFile = meta.fromServer ? null : (meta.file ?? this.loadedFile);
+    this.pendingDelete = false;
+    this.selectedTrackIndices = new Set(meta.visibleTrackIndices?.length ? meta.visibleTrackIndices : this.scoreInfo.defaultSelectedIndices);
     this.anchors = createDefaultAnchors(this.scoreInfo.barCount, this.player?.duration ?? 0);
     this.globalOffsetMs = 0;
     this.offsetInput.value = '0';
     this.syncApplied = false;
+    this.activeSyncPoints = [];
+    this.playedBars = [];
+    this.renderAlignmentWarnings([]);
 
     this.titleEl.textContent = this.scoreInfo.fileName || this.scoreInfo.title;
     this.titleEl.title = `${this.scoreInfo.title}${this.scoreInfo.artist ? ` — ${this.scoreInfo.artist}` : ''} (${this.scoreInfo.barCount} mesures)`;
-    this.statusBadge.textContent = `Prêt · ${this.scoreInfo.barCount} mes.`;
     this.emptyStateEl.hidden = true;
     this.toolbarEl.hidden = false;
+    if (this.removeBtn) this.removeBtn.hidden = !this.workspace?.owned;
 
     this.renderTrackCheckboxes();
     this.renderAnchorInputs();
     this.updateTrackEmptyState();
     this.sync?.setScoreReady(true);
+
+    // Restore persisted alignment if loaded from a saved project.
+    if (meta.fromServer && meta.savedAlignment) {
+      const parsed = deserializeAlignmentMap(JSON.stringify(meta.savedAlignment), {
+        expectedScoreSha256: this.scoreInfo.sha256,
+      });
+      if (parsed.valid && parsed.syncPoints.length) {
+        this.sync.applySyncPoints(this.score, parsed.syncPoints);
+        this.activeSyncPoints = parsed.syncPoints;
+        this.syncApplied = true;
+        this.globalOffsetMs = parsed.corrections?.globalOffsetMs ?? 0;
+        if (this.offsetInput) this.offsetInput.value = String(this.globalOffsetMs);
+        const startBar = parsed.alignment?.startBar ?? (parsed.syncPoints[0].barIndex + 1);
+        const endBar = parsed.alignment?.endBar ?? (parsed.syncPoints[parsed.syncPoints.length - 1].barIndex + 1);
+        this.statusBadge.textContent = `Aligné · mes. ${startBar}–${endBar}`;
+        this.beatStatusEl.textContent = `Alignement restauré (${parsed.syncPoints.length} points).`;
+      } else {
+        this.statusBadge.textContent = `Non alignée · ${this.scoreInfo.barCount} mes.`;
+      }
+      this.tabDirty = false;
+      this.workspace?.renderHeader?.();
+      return;
+    }
+
+    if (meta.fromServer) {
+      this.statusBadge.textContent = `Non alignée · ${this.scoreInfo.barCount} mes.`;
+      this.renderAlignmentWarnings([{
+        code: 'unsynced-loaded',
+        severity: 'info',
+        message: 'Tablature chargée sans synchronisation. Cliquez sur Aligner pour la synchroniser avec l’audio.',
+      }]);
+      this.tabDirty = false;
+      this.workspace?.renderHeader?.();
+      return;
+    }
+
+    this.statusBadge.textContent = `Prêt · ${this.scoreInfo.barCount} mes.`;
+    this.markTabDirty();
 
     if (this.beatGridRaw) {
       this.recomputeGridProposal();
@@ -1427,6 +1651,7 @@ export class TabAlignPanel {
       const tracksToRender = this.score.tracks.filter((t) => this.selectedTrackIndices.has(t.index));
       this.api.renderTracks(tracksToRender);
     }
+    this.markTabDirty();
   }
 
   updateTrackEmptyState() {
@@ -1484,6 +1709,7 @@ export class TabAlignPanel {
     this.alignFeedbackEl.classList.remove('is-error');
     this.alignFeedbackEl.textContent = `Repères appliqués (${result.syncPoints.length} points, décalage ${offsetMs >= 0 ? '+' : ''}${offsetMs} ms).`;
     this.statusBadge.textContent = 'Synchronisé (manuel)';
+    this.markTabDirty();
     return true;
   }
 

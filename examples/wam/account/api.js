@@ -129,6 +129,26 @@ export default class AccountApi {
   // A member removes their own access.
   leaveProject(projectId) { return this.request('DELETE', `${projectPath(projectId)}/shares/mine`); }
 
+  saveProjectTablature(projectId, {file = null, fileName = '', title = '', barCount = 0, visibleTrackIndices = [], alignment = null} = {}) {
+    if (file) {
+      const form = new FormData();
+      form.append('file', file, fileName || file.name || 'tablature.gp');
+      form.append('fileName', fileName || file.name || 'tablature.gp');
+      form.append('title', title || '');
+      form.append('barCount', String(barCount || 0));
+      form.append('visibleTrackIndices', JSON.stringify(visibleTrackIndices || []));
+      form.append('alignment', alignment ? JSON.stringify(alignment) : '');
+      return this.request('PUT', `${projectPath(projectId)}/tablature`, form);
+    }
+    return this.request('PUT', `${projectPath(projectId)}/tablature`, {
+      title,
+      barCount,
+      visibleTrackIndices,
+      alignment,
+    });
+  }
+  deleteProjectTablature(projectId) { return this.request('DELETE', `${projectPath(projectId)}/tablature`); }
+
   updatePreferences(values) { return this.request('PATCH', '/api/preferences', values); }
   importLocalData(data) { return this.request('POST', '/api/import', data); }
 }
