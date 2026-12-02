@@ -379,6 +379,9 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .track-menu::part(trigger):hover { background: var(--tl-surface-5); }
 .track-row.own-mix .track-name::after { content: 'Your mix'; margin-left: 6px; padding: 1px 5px; color: var(--tl-accent); background: var(--tl-accent-tint);
   border: 1px solid var(--tl-accent-border); border-radius: var(--tl-radius-sm); font: 600 9px var(--tl-font-mono); letter-spacing: .04em; text-transform: uppercase; vertical-align: 1px; }
+.track-author { flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 16px; padding: 0 3px; color: var(--tl-text-2); background: var(--tl-surface-5);
+  border: 1px solid var(--tl-border); border-radius: 999px; font: 600 9px var(--tl-font-mono); letter-spacing: .02em; cursor: help; } /* initials of the track's author; title gives the full name */
+.track-author[hidden] { display: none; }
 .track-meta { overflow: hidden; color: var(--tl-text-muted); font-size: var(--tl-fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 .track-controls { display: flex; align-items: center; gap: var(--tl-space-3); margin-top: 4px; }
 .track-modes { display: flex; gap: 3px; }
@@ -602,6 +605,7 @@ body[data-workspace] { --tl-topbar-height: 66px; } /* brand rule level with the 
 .projects-header .rack-kicker { display: none; }
 .projects-header .preset-title-row tl-badge[hidden] { display: none; }
 .projects-header .preset-title-row tl-badge { flex: none; }
+.projects-header .project-role { padding: 1px 7px; border: 1px solid currentColor; border-radius: 999px; cursor: help; } /* role tag; its title explains the role */
 /* The open project or track details; the line hides on the lists (no tagline). */
 .projects-header .preset-meta, .play-header .preset-meta { margin: 2px 0 0; font-size: var(--tl-fs-md); }
 .projects-header .preset-meta:empty, .play-header .preset-meta:empty { display: none; }

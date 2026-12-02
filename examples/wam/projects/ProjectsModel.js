@@ -56,20 +56,24 @@ export const projectOptionLabel = (project) => `${project.name} · ${plural(proj
 // The user's role in a project: from the server's permissions, or owner /
 // viewer for payloads that predate roles.
 export const projectRole = (project) => project?.permissions?.role ?? (project?.owned ? 'owner' : 'viewer');
-const ROLE_META = {
-  viewer: 'Viewer: you listen and save your own mix. Nobody else hears it.',
-  contributor: 'Contributor: you add tracks and change the ones you added.',
-  editor: 'Editor: you add, change and reorder every track. The owner keeps the name, tempo and sharing.',
+// The role tag of a shared project and its tooltip.
+const ROLE_TAGS = {
+  viewer: {label: 'Viewer', help: 'You listen and save your own mix. Nobody else hears it.'},
+  contributor: {label: 'Contributor', help: 'You add tracks and change the ones you added.'},
+  editor: {label: 'Editor', help: 'You add, change and reorder every track. The owner keeps the name, tempo and sharing.'},
 };
 
 // What the header says about the open project.
 export function describeProject(project, {dirty = false, previewTracks = null} = {}) {
   if (!project) return null;
   const tracks = projectTrackCount(project), role = projectRole(project);
+  const owner = project.owner?.name || 'another user';
   return {
-    kicker: previewTracks ? `Project · ${plural(previewTracks.length, 'track')} · unsaved instruments` : [project.owned ? 'Project' : `Shared by ${project.owner?.name || 'another user'}`, plural(tracks, 'track'),
+    kicker: previewTracks ? `Project · ${plural(previewTracks.length, 'track')} · unsaved instruments` : [project.owned ? 'Project' : `Shared by ${owner}`, plural(tracks, 'track'),
       project.owned && shareSummary(peopleWithAccess(project))].filter(Boolean).join(' · '),
-    meta: previewTracks ? 'Listen and remix the separated instruments here. Save project to keep their audio. The original remains available for a new separation.' : ROLE_META[role] ?? '',
+    meta: previewTracks ? 'Listen and remix the separated instruments here. Save project to keep their audio. The original remains available for a new separation.'
+      : project.owned ? '' : `Shared by ${owner}`,
+    role: project.owned ? null : ROLE_TAGS[role] ?? null,
     saveState: previewTracks ? 'Unsaved instruments' : dirty ? 'Unsaved changes' : role === 'viewer' ? 'Read-only' : 'Saved',
   };
 }

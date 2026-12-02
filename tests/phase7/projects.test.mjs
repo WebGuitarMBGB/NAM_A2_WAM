@@ -751,7 +751,7 @@ test('Studio follows the role: contributors save their own tracks, editors every
   contributor.project.tracks = contributor.project.tracks.map((t) => ({...t, volume: 80}));
   assert.equal(contributor.dirty, false);
   assert.equal(contributor.hasOwnMix({...contributor.project.tracks[0], sharedMix: {volume: 80}}), true);
-  assert.deepEqual([{creatorId: 10, creatorName: 'Carol Test'}, {creatorId: 20, creatorName: 'Me'}, {creatorId: null}].map((t) => contributor.authorLabel(t)), ['by Carol Test', '', '']);
+  assert.deepEqual([{creatorId: 10, creatorName: 'Carol Test'}, {creatorId: 20, creatorName: 'Me'}, {creatorId: null}].map((t) => contributor.authorLabel(t)), ['Carol Test', '', '']);
 
   const editor = workspace('editor', {editProject: false, addTracks: true, editAllTracks: true});
   assert.deepEqual([editor.trackEdits().savable.length, editor.trackEdits().ownMix.length, editor.canReorder], [3, 0, true]);
@@ -767,9 +767,12 @@ test('Studio follows the role: contributors save their own tracks, editors every
 
 test('the header says what the role allows', () => {
   const project = (role) => ({name: 'Band', owned: false, owner: {name: 'Ana'}, tracks: [], permissions: {role}});
-  assert.match(describeProject(project('contributor')).meta, /^Contributor: you add tracks and change the ones you added/);
-  assert.match(describeProject(project('editor')).meta, /^Editor:/);
+  assert.equal(describeProject(project('contributor')).meta, 'Shared by Ana');
+  assert.deepEqual(describeProject(project('contributor')).role, {label: 'Contributor', help: 'You add tracks and change the ones you added.'});
+  assert.equal(describeProject(project('editor')).role.label, 'Editor');
+  assert.equal(describeProject({...project('viewer'), owner: undefined}).meta, 'Shared by another user');
+  assert.equal(describeProject({name: 'Mine', owned: true, tracks: []}).role, null);
   assert.equal(describeProject(project('contributor'), {dirty: true}).saveState, 'Unsaved changes');
   assert.equal(describeProject(project('viewer')).saveState, 'Read-only');
-  assert.match(describeProject(project('viewer')).meta, /save your own mix/);
+  assert.match(describeProject(project('viewer')).role.help, /save your own mix/);
 });

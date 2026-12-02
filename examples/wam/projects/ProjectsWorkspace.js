@@ -232,9 +232,9 @@ export class ProjectsWorkspace extends EventTarget {
   get permissions() { const owned = this.owned; return this.project?.permissions ?? {role: owned ? 'owner' : 'viewer', editProject: owned, addTracks: owned, editAllTracks: owned}; }
   get canAddTracks() { return Boolean(this.project && this.permissions.addTracks); }
   get canReorder() { return Boolean(this.project && this.permissions.editAllTracks); }
-  // "by <name>" on a track someone else added; nothing on yours or on tracks with no author.
+  // The name of whoever added the track, when it is someone else; nothing on yours or on tracks with no author.
   authorLabel(track) {
-    return track?.creatorName && track.creatorId !== this.account?.user?.id ? `by ${track.creatorName}` : '';
+    return track?.creatorName && track.creatorId !== this.account?.user?.id ? track.creatorName : '';
   }
 
   canEditTrack(track) {
@@ -1373,6 +1373,11 @@ export class ProjectsWorkspace extends EventTarget {
     this.$('projectMeta').textContent = description?.meta ?? (this.projects.length ? '' : 'Record and mix your ideas track by track.');
     this.$('projectMeta').title = this.$('projectMeta').textContent;
     this.$('projectEdit').hidden = !owned;
+    const role = this.$('projectRole'), roleTag = description?.role;
+    role.hidden = !roleTag;
+    role.textContent = roleTag?.label ?? '';
+    role.title = roleTag?.help ?? '';
+    role.setAttribute('aria-label', roleTag ? `${roleTag.label}: ${roleTag.help}` : '');
     const state = this.$('projectSaveState');
     state.textContent = description?.saveState ?? '';
     state.setAttribute('tone', dirty ? 'warning' : canAddTracks ? 'success' : 'neutral');

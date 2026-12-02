@@ -184,11 +184,14 @@ class ProjectsTest < ApplicationSystemTestCase
   end
 
   test "a viewer saves their own mix, heard by them only, and goes back to the shared mix" do
+    tracks(:bob_bass).update!(creator: users(:bob))
     open_rack_signed_in "alice@example.com"
     switch_to_projects
     open_project "Bob jam"
+    assert_selector ".track-row .track-author[title='Added by Bob Durand']", text: "BD" # the author's initials, full name on hover
     assert_no_selector "tl-menu[label='Track actions: Bass']"
-    assert_selector "#projectMeta", text: /Viewer: you listen and save your own mix/, visible: :all
+    assert_selector "#projectMeta", text: /\AShared by /, visible: :all
+    assert_selector "#projectRole[title*='save your own mix']", text: /\AViewer\z/i
     find("button[aria-label='Mute Bass']").click
     assert_selector "button[aria-label='Mute Bass'][aria-pressed=true]"
     assert_selector "#projectSaveState", text: /Unsaved changes/i
@@ -212,7 +215,7 @@ class ProjectsTest < ApplicationSystemTestCase
     open_rack_signed_in "alice@example.com"
     switch_to_projects
     open_project "Bob jam"
-    assert_selector "#projectMeta", text: /Contributor: you add tracks and change the ones you added/, visible: :all
+    assert_selector "#projectRole[title='You add tracks and change the ones you added.']", text: /\AContributor\z/i
     assert_selector "#projectAddTrack", visible: true
     assert_selector "tl-menu[label='Track actions: Alice lead']"
     assert_no_selector "tl-menu[label='Track actions: Bass']"

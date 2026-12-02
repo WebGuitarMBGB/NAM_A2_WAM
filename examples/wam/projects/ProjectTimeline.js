@@ -10,7 +10,7 @@ import {LiveWaveform} from './recording/LiveWaveform.js';
 // Dragging on the ruler draws the loop region (whole bars, Alt: exact
 // positions), shown on the ruler and across every lane; a click seeks.
 import {MeterBallistics, showLevel} from '../LevelMeter.js';
-import {formatClock, instrumentIcon, instrumentLabel, originLabel, panLabel, recordableTrack, resizeLoop, rulerBars, snapLoop, trackLoadLabel, usesTrackPreset, volumeLabel} from './ProjectsModel.js';
+import {formatClock, initials, instrumentIcon, instrumentLabel, originLabel, panLabel, recordableTrack, resizeLoop, rulerBars, snapLoop, trackLoadLabel, usesTrackPreset, volumeLabel} from './ProjectsModel.js';
 
 const element = (tag, className, properties = {}) => Object.assign(document.createElement(tag), {className, ...properties});
 // Pressing one of these in a track header works the control; anywhere else drags the track.
@@ -70,7 +70,7 @@ export class ProjectTimeline {
   // editable: true/false, or per track (its ⋯ menu and R); reorderable: dragging
   // and Alt+↑/↓ (defaults to editable when that is a boolean).
   // ownMix(track): whether the row plays the user's own mix of a track they cannot edit.
-  // author(track): who added the track, when it is someone else ("by Carol Test").
+  // author(track): who added the track, when it is someone else ("Carol Test"): an initials tag beside the name.
   render(tracks, {selectedId = null, editable = false, reorderable = editable === true, structuralLock = '', presetName = () => '', separateLabel = () => '', ownMix = () => false, author = () => ''} = {}) {
     Object.assign(this, {presetName, separateLabel, ownMix, author});
     for (const row of this.rows.values()) { row.renderer?.destroy(); row.liveRenderer?.destroy(); }
@@ -301,15 +301,21 @@ export class ProjectTimeline {
     row.menu?.setAttribute('label', `Track actions: ${track.name}`);
     const ownMix = Boolean(this.ownMix?.(track));
     row.root.classList.toggle('own-mix', ownMix); // a "Your mix" badge beside the name
-    row.meta.textContent = [originLabel(track), instrumentLabel(track.instrument), usesTrackPreset(track) && (this.presetName(track) || 'No preset'), this.author?.(track), ownMix && 'Your mix']
+    row.meta.textContent = [originLabel(track), instrumentLabel(track.instrument), usesTrackPreset(track) && (this.presetName(track) || 'No preset'), ownMix && 'Your mix']
       .filter(Boolean).join(' · ');
+    const author = this.author?.(track) || '';
+    row.author.hidden = !author;
+    row.author.textContent = author ? initials(author) : '';
+    row.author.title = author ? `Added by ${author}` : '';
+    row.author.setAttribute('aria-label', author ? `Added by ${author}` : '');
     row.icon.setAttribute('name', instrumentIcon(track.instrument));
     for (const [key, button] of Object.entries(row.modes)) {
       button.classList.toggle('active', Boolean(track[key]));
       button.setAttribute('aria-pressed', String(Boolean(track[key])));
     }
-    row.name.title=`${track.name} · ${row.meta.textContent}`;
-    row.name.setAttribute('aria-description',row.meta.textContent);
+    const details = [row.meta.textContent, author && `added by ${author}`].filter(Boolean).join(' · ');
+    row.name.title=`${track.name} · ${details}`;
+    row.name.setAttribute('aria-description',details);
     if(!this.locked)row.modes.inputMonitoring.disabled = !usesTrackPreset(track);
     placeholder(row.modes.inputMonitoring, !usesTrackPreset(track));
     if (row.arm) placeholder(row.arm, !row.editable || !recordableTrack(track));
@@ -350,7 +356,8 @@ export class ProjectTimeline {
     const labels = []; // [control, verb]: aria-labels follow renames
     const title = element('div', 'track-title-row');
     const name = element('strong', 'track-name');
-    handle.append(badge, name);
+    const author = element('span', 'track-author'); author.setAttribute('role', 'img'); author.hidden = true;
+    handle.append(badge, name, author);
     title.append(handle);
     // Edit, Separate instruments and Delete: in the track's ⋯ menu, at the right end of its title row.
     let menu = null;
@@ -510,6 +517,6 @@ export class ProjectTimeline {
     };
     lane.append(area);
     root.append(label, lane);
-    return {root, track, editable, structuralControls, icon, name, menu, meta, modes, arm, meter, fader, volume, pan, lane, clip, clipName, wave, note, retry, takes, takeList, labels};
+    return {root, track, editable, structuralControls, icon, name, author, menu, meta, modes, arm, meter, fader, volume, pan, lane, clip, clipName, wave, note, retry, takes, takeList, labels};
   }
 }
