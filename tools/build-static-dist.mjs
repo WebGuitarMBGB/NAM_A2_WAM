@@ -58,6 +58,8 @@ host = host.replace("'../../third_party/wam-examples/packages/sdk/src/initialize
 await writeFile(hostPath, host);
 const offlineRackPath = join(dist, 'projects/OfflinePresetRack.js');
 await writeFile(offlineRackPath, (await readFile(offlineRackPath, 'utf8')).replaceAll('../../../third_party/', '../third_party/'));
+const recorderPath = join(dist, 'projects/recording/DIRecorder.js'); // records takes through the WAM SDK
+await writeFile(recorderPath, (await readFile(recorderPath, 'utf8')).replaceAll('../../../../third_party/', '../../third_party/'));
 
 const fxHostPath = join(dist, 'fx-test/main.js');
 let fxHost = await readFile(fxHostPath, 'utf8');
