@@ -35,7 +35,7 @@ export function classifyTrackFamily(track) {
   if ((program >= 32 && program <= 39) || /\b(bass|basse|contrabass|sub)\b/u.test(name)) {
     return {family: 'bass', label: 'Basse', isPercussion: false};
   }
-  if ((program >= 24 && program <= 31) || /\b(guitar|guitare|gtr|lead|rhythm|strat|les paul|acoustic)\b/u.test(name)) {
+  if ((program >= 24 && program <= 31) || /(guitar|guitare|gtr|\blead\b|\brhythm\b|\bstrat\b|les paul|\bacoustic\b)/iu.test(name)) {
     return {family: 'guitar', label: 'Guitare', isPercussion: false};
   }
   if ((program >= 0 && program <= 23) || /\b(piano|keys|organ|synth|rhodes|clav|keyboard)\b/u.test(name)) {
@@ -49,10 +49,11 @@ export function classifyTrackFamily(track) {
 
 export function defaultSelectedTrackIndices(tracks) {
   if (!Array.isArray(tracks) || !tracks.length) return [];
-  // Prefer Guitar (or Rhythm Guitar) for learners, while DTW still analyzes bass + drums + harmony under the hood.
-  const guitars = tracks.filter((t) => t.family === 'guitar');
+  // Prefer a track explicitly named "guitar"/"guitare"/"gtr" (or any guitar family track).
+  const guitars = tracks.filter((t) => t.family === 'guitar' || /(guitar|guitare|gtr)/iu.test(t.name || ''));
   if (guitars.length) {
-    const rhythmOrLead = guitars.find((t) => /\b(rhythm|rythm|lead|guitar\s*1|guitare\s*1)\b/iu.test(t.name || '')) ?? guitars[0];
+    const namedGuitar = guitars.find((t) => /(guitar|guitare|gtr)/iu.test(t.name || '')) ?? guitars[0];
+    const rhythmOrLead = guitars.find((t) => /(rhythm|rythm|lead|guitar\s*1|guitare\s*1|guitar\s*i\b)/iu.test(t.name || '')) ?? namedGuitar;
     return [rhythmOrLead.index];
   }
   const bass = tracks.find((t) => t.family === 'bass');

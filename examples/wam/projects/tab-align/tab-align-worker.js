@@ -1,7 +1,7 @@
 // TA4/V2 Web Worker: runs multi-stem FFT feature extraction, automatic beat-phase selection,
 // and forward Jump-DTW off the main thread.
-import {extractAudioBarFeatures, shiftDownbeatsByBeats} from './TabAudioFeatures.js?v=20261201v3';
-import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase} from './TabAlignDtw.js?v=20261201v3';
+import {extractAudioBarFeatures, shiftDownbeatsByBeats} from './TabAudioFeatures.js?v=20261202';
+import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase} from './TabAlignDtw.js?v=20261202';
 
 let cachedAudioBars = null;
 let cachedScoreBars = null;

@@ -1119,9 +1119,12 @@ export class TabAlignPanel {
     if (!this.beatGridRaw) return;
     const startBar = Math.max(1, Math.round(Number(this.startBarInput.value) || 1));
     const offsetMs = Number(this.offsetInput?.value) || 0;
+    const scoreBpb = this.score?.masterBars?.[0]?.timeSignatureNumerator;
+    const beatsPerBar = Number.isInteger(scoreBpb) && scoreBpb >= 2 && scoreBpb <= 12 ? scoreBpb : null;
     const proposal = buildGridSyncProposal(this.beatGridRaw, {
       multiplier: this.gridMultiplier,
       beatShift: this.gridBeatShift,
+      beatsPerBar,
       startBar,
       globalOffsetSec: offsetMs / 1000,
       barCount: this.scoreInfo?.barCount ?? Infinity,
@@ -1553,6 +1556,16 @@ export class TabAlignPanel {
     this.statusBadge.textContent = 'Rendu…';
 
     try {
+      const selectZoom = Number(this.zoomSelect?.value);
+      if (Number.isFinite(selectZoom) && selectZoom >= 0.4 && selectZoom <= 2.5) {
+        this.zoom = selectZoom;
+      }
+      if (this.profileSelect?.value) {
+        this.staveProfileKey = this.profileSelect.value;
+      }
+      this.api.settings.display.scale = this.zoom;
+      this.api.settings.display.staveProfile = this.alphaTab.StaveProfile[this.staveProfileKey] ?? this.alphaTab.StaveProfile.Default;
+      this.api.updateSettings();
       const ok = this.api.load(bytes, renderTracks);
       if (ok === false) {
         throw new Error('alphaTab a refusé le chargement du fichier.');

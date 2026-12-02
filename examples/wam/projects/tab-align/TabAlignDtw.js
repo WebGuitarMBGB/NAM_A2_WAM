@@ -71,10 +71,10 @@ export function barPairCost(audioBar, scoreBar, {
   return totalWeight > 0 ? cost / totalWeight : 0.5;
 }
 
-function backtrackPath(ptr, N, endJ, jumpFrom = null) {
+function backtrackPath(ptr, endI, endJ, jumpFrom = null) {
   const path = [];
   const jumps = [];
-  let i = N - 1;
+  let i = endI;
   let j = endJ;
   const cols = ptr._cols;
   while (i >= 0 && j >= 0) {
@@ -286,7 +286,9 @@ export function estimateGlobalChromaShift(audioBars, scoreBars, {useBass = true,
   let aCount = 0;
   let sCount = 0;
 
-  for (const bar of audioBars ?? []) {
+  const aLimit = Math.min(audioBars?.length ?? 0, scoreBars?.length ?? 0);
+  for (let i = 0; i < aLimit; i++) {
+    const bar = audioBars[i];
     if (useBass && (bar.bassActivity ?? 0) > 0.15 && bar.bassChroma?.length === 12) {
       for (let p = 0; p < 12; p++) aSum[p] += bar.bassChroma[p];
       aCount++;
@@ -467,17 +469,29 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
     }
   }
 
-  // Collect ranked distinct candidates by ending column j at row N - 1.
-  const endCosts = [];
+  // Collect ranked distinct candidates from BOTH:
+  // 1) bottom row (N - 1, j) when audio ends at or before the end of the score, and
+  // 2) rightmost score column (i, M - 1) when audio is longer than the score (e.g. YouTube outro/credits).
+  const endEntries = [];
   for (let j = 0; j < M; j++) {
     const val = dp[(N - 1) * M + j];
-    if (val < 1e5) endCosts.push({endJ: j, totalCost: val});
+    if (val < 1e5) endEntries.push({endI: N - 1, endJ: j, totalCost: val, scoreCost: val / Math.max(1, N)});
   }
-  endCosts.sort((a, b) => a.totalCost - b.totalCost);
+  if (N > M) {
+    const minEndI = Math.max(0, Math.floor(M * 0.65) - 1);
+    for (let i = minEndI; i < N - 1; i++) {
+      const val = dp[i * M + (M - 1)];
+      if (val < 1e5) endEntries.push({endI: i, endJ: M - 1, totalCost: val, scoreCost: val / Math.max(1, i + 1)});
+    }
+  }
+  endEntries.sort((a, b) => {
+    const diff = a.scoreCost - b.scoreCost;
+    return Math.abs(diff) > 1e-4 ? diff : (b.endI - a.endI);
+  });
 
   const candidates = [];
-  for (const entry of endCosts) {
-    const {path, jumps} = backtrackPath(ptr, N, entry.endJ, jumpFrom);
+  for (const entry of endEntries) {
+    const {path, jumps} = backtrackPath(ptr, entry.endI, entry.endJ, jumpFrom);
     const startPlayIndex = path[0][1];
     // Keep candidates with distinct start positions (>= 2 bars apart).
     if (candidates.some((cand) => Math.abs(cand.startPlayIndex - startPlayIndex) < 2)) continue;

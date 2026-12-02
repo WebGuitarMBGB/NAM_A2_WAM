@@ -944,3 +944,44 @@ test('V2 diagnoseAlignmentWarnings flags mismatched tabs, duration/edition edits
   assert.ok(codes.has('no-rhythm-section'));
   assert.ok(codes.has('ambiguous-groove'));
 });
+
+test('V2 free-end Subsequence DTW aligns cleanly when audio is longer than score (e.g. YouTube outro tail)', () => {
+  const makeBar = (idx, pc, startSec = null) => {
+    const chroma = new Array(12).fill(0);
+    chroma[pc] = 1;
+    return {
+      index: idx,
+      playIndex: idx,
+      barIndex: idx,
+      barOccurence: 0,
+      startSec: startSec ?? idx * 1.74,
+      endSec: (startSec ?? idx * 1.74) + 1.74,
+      expectedDurationSec: 1.74,
+      relDuration: 1,
+      timeSignatureNumerator: 4,
+      bassChroma: chroma,
+      bassOnsets: [1, 0, 0, 0],
+      bassActivity: 1,
+      drumKick: [1, 0, 0, 0],
+      drumSnare: [0, 0, 1, 0],
+      drumHat: [0.5, 0.5, 0.5, 0.5],
+      drumOnsets: [0.5, 0.5, 0.5, 0.5],
+      drumActivity: 1,
+      harmonyChroma: chroma,
+      harmonyOnsets: [1, 0, 0, 0],
+      harmonyActivity: 1,
+    };
+  };
+  // 10-bar score vs 24-bar audio (N > 2*M! Previously impossible under Itakura constraints!).
+  const scorePcs = [4, 7, 9, 2, 4, 7, 9, 2, 0, 5];
+  const scoreBars = scorePcs.map((pc, i) => makeBar(i, pc));
+  const audioPcs = [...scorePcs, ...new Array(14).fill(11)]; // 14 extra outro bars
+  const audioBars = audioPcs.map((pc, i) => makeBar(i, pc, 7.32 + i * 1.74));
+
+  const res = alignBarsSubsequenceDtw(audioBars, scoreBars, {useBass: true, useDrums: true, useHarmony: true});
+  assert.equal(res.valid, true);
+  assert.equal(res.best.startBar, 1);
+  assert.equal(res.best.endBar, 10);
+  assert.equal(res.syncPoints.length, 10);
+  assert.ok(Math.abs(res.syncPoints[0].millisecondOffset - 7320) <= 5);
+});
