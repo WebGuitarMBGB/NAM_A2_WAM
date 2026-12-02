@@ -751,6 +751,7 @@ test('Studio follows the role: contributors save their own tracks, editors every
   contributor.project.tracks = contributor.project.tracks.map((t) => ({...t, volume: 80}));
   assert.equal(contributor.dirty, false);
   assert.equal(contributor.hasOwnMix({...contributor.project.tracks[0], sharedMix: {volume: 80}}), true);
+  assert.deepEqual([{creatorId: 10, creatorName: 'Carol Test'}, {creatorId: 20, creatorName: 'Me'}, {creatorId: null}].map((t) => contributor.authorLabel(t)), ['by Carol Test', '', '']);
 
   const editor = workspace('editor', {editProject: false, addTracks: true, editAllTracks: true});
   assert.deepEqual([editor.trackEdits().savable.length, editor.trackEdits().ownMix.length, editor.canReorder], [3, 0, true]);

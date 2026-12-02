@@ -70,8 +70,9 @@ export class ProjectTimeline {
   // editable: true/false, or per track (its ⋯ menu and R); reorderable: dragging
   // and Alt+↑/↓ (defaults to editable when that is a boolean).
   // ownMix(track): whether the row plays the user's own mix of a track they cannot edit.
-  render(tracks, {selectedId = null, editable = false, reorderable = editable === true, structuralLock = '', presetName = () => '', separateLabel = () => '', ownMix = () => false} = {}) {
-    Object.assign(this, {presetName, separateLabel, ownMix});
+  // author(track): who added the track, when it is someone else ("by Carol Test").
+  render(tracks, {selectedId = null, editable = false, reorderable = editable === true, structuralLock = '', presetName = () => '', separateLabel = () => '', ownMix = () => false, author = () => ''} = {}) {
+    Object.assign(this, {presetName, separateLabel, ownMix, author});
     for (const row of this.rows.values()) { row.renderer?.destroy(); row.liveRenderer?.destroy(); }
     this.rows = new Map(tracks.map((track) => {
       // Every row keeps an R slot when some track is editable, so the faders line up.
@@ -300,7 +301,7 @@ export class ProjectTimeline {
     row.menu?.setAttribute('label', `Track actions: ${track.name}`);
     const ownMix = Boolean(this.ownMix?.(track));
     row.root.classList.toggle('own-mix', ownMix); // a "Your mix" badge beside the name
-    row.meta.textContent = [originLabel(track), instrumentLabel(track.instrument), usesTrackPreset(track) && (this.presetName(track) || 'No preset'), ownMix && 'Your mix']
+    row.meta.textContent = [originLabel(track), instrumentLabel(track.instrument), usesTrackPreset(track) && (this.presetName(track) || 'No preset'), this.author?.(track), ownMix && 'Your mix']
       .filter(Boolean).join(' · ');
     row.icon.setAttribute('name', instrumentIcon(track.instrument));
     for (const [key, button] of Object.entries(row.modes)) {

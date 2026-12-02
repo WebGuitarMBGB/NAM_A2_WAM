@@ -129,4 +129,12 @@ class Api::ProjectRolesTest < ActionDispatch::IntegrationTest
     end
     assert_response :not_found
   end
+
+  test "each track names its author so members see whose it is" do
+    sign_in_as users(:bob)
+    get api_project_path(@project), as: :json
+    assert_response :success
+    carol = response.parsed_body["tracks"].find { |track| track["id"] == @carol_track.id }
+    assert_equal [ @carol.id, "Carol Test" ], carol.values_at("creatorId", "creatorName")
+  end
 end

@@ -232,6 +232,11 @@ export class ProjectsWorkspace extends EventTarget {
   get permissions() { const owned = this.owned; return this.project?.permissions ?? {role: owned ? 'owner' : 'viewer', editProject: owned, addTracks: owned, editAllTracks: owned}; }
   get canAddTracks() { return Boolean(this.project && this.permissions.addTracks); }
   get canReorder() { return Boolean(this.project && this.permissions.editAllTracks); }
+  // "by <name>" on a track someone else added; nothing on yours or on tracks with no author.
+  authorLabel(track) {
+    return track?.creatorName && track.creatorId !== this.account?.user?.id ? `by ${track.creatorName}` : '';
+  }
+
   canEditTrack(track) {
     const {editAllTracks, addTracks} = this.permissions;
     return Boolean(track && this.project && (editAllTracks || (addTracks && track.creatorId != null && track.creatorId === this.account?.user?.id)));
@@ -1424,7 +1429,7 @@ export class ProjectsWorkspace extends EventTarget {
 
   renderTracks() {
     const tracks = this.displayTracks;
-    this.timeline.render(tracks, {selectedId: this.selectedId, editable: (track) => this.canEditTrack(track), reorderable: this.canReorder, structuralLock: this.separation?.result ? (this.separation.busy ? 'Stop separation, then Save project to edit these instruments.' : 'Save project to edit these instruments and enable Undo/Redo.') : '', presetName: (track) => this.toneLabel(track), separateLabel: (track) => (this.owned ? this.separateLabel(track) : ''), ownMix: (track) => this.hasOwnMix(track)});
+    this.timeline.render(tracks, {selectedId: this.selectedId, editable: (track) => this.canEditTrack(track), reorderable: this.canReorder, structuralLock: this.separation?.result ? (this.separation.busy ? 'Stop separation, then Save project to edit these instruments.' : 'Save project to edit these instruments and enable Undo/Redo.') : '', presetName: (track) => this.toneLabel(track), separateLabel: (track) => (this.owned ? this.separateLabel(track) : ''), ownMix: (track) => this.hasOwnMix(track), author: (track) => this.authorLabel(track)});
     const tempo = this.$('projectTimelineTempo'), label = this.project ? tempoLabel(this.project, signatureOf(this.project.timeSignature)) : null;
     tempo.textContent = label?.text ?? '';
     tempo.title = label?.title ?? '';
