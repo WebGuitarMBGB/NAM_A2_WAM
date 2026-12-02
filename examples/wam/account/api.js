@@ -97,7 +97,9 @@ export default class AccountApi {
 
   createSeparation(projectId, attributes) { return this.request('POST', `${projectPath(projectId)}/separations`, attributes); }
   uploadSeparationPart(projectId, id, role, mix, audio) {
-    const body = audio ? trackBody(mix, new File([audio], `${role}.wav`, {type:'audio/wav'})) : mix;
+    // A stem is Ogg Opus, or Float32 WAV where the browser cannot encode Opus (StemEncoder).
+    const opus = audio?.type === 'audio/ogg';
+    const body = audio ? trackBody(mix, new File([audio], `${role}.${opus ? 'ogg' : 'wav'}`, {type: opus ? 'audio/ogg' : 'audio/wav'})) : mix;
     return this.request('PUT', `${projectPath(projectId)}/separations/${id}/parts/${encodeURIComponent(role)}`, body);
   }
   publishSeparation(projectId, id) { return this.request('POST', `${projectPath(projectId)}/separations/${id}/publish`, {}); }

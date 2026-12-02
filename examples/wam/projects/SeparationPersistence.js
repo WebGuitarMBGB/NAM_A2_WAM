@@ -1,10 +1,53 @@
 import {wavHeader} from './StemWav.js';
 
+// Asks a Worker one message at a time; it answers each with one message ({error} on failure).
+function workerCall(worker, fallback) {
+  return (message, transfer = []) => new Promise((resolve, reject) => {
+    worker.onmessage = ({data}) => data.error ? reject(Error(data.error)) : resolve(data);
+    worker.onerror = event => reject(Error(event.message || fallback));
+    worker.postMessage(message, transfer);
+  });
+}
+
 // Copies only one published stereo packet at a time to the encoder Worker.
 // Native Blob parts avoid a whole-song merge or PCM interleaving on the UI.
+// Stems are Ogg Opus (StemOpus.js) where the Worker's WebCodecs encodes it,
+// else Float32 WAV; an Opus failure falls back to WAV.
 export class StemEncoder {
-  constructor(workerFactory = () => new Worker(new URL('./stem-wav-worker.js', import.meta.url), {type:'module'})) { this.workerFactory = workerFactory; }
+  constructor(workerFactory = () => new Worker(new URL('./stem-wav-worker.js', import.meta.url), {type:'module'}),
+    {opusWorkerFactory = () => new Worker(new URL('./stem-opus-worker.js', import.meta.url), {type:'module'}), warn = (...args) => console.warn(...args)} = {}) {
+    Object.assign(this, {workerFactory, opusWorkerFactory, warn});
+  }
+  opusSupported() {
+    return this.opus ??= (async () => {
+      let worker = null;
+      try { worker = this.opusWorkerFactory(); return Boolean((await workerCall(worker, 'Opus support check failed')({type: 'support'})).supported); }
+      catch { return false; }
+      finally { worker?.terminate(); }
+    })();
+  }
   async encode(result, index) {
+    if (await this.opusSupported()) {
+      try { return await this.encodeOpus(result, index); }
+      catch (error) { this.warn('Opus stem encoding failed; saving WAV instead.', error); }
+    }
+    return this.encodeWav(result, index);
+  }
+  async encodeOpus(result, index) {
+    const worker = this.opusWorkerFactory(), call = workerCall(worker, 'Opus encoding failed');
+    try {
+      const sampleRate = result.engine.chunks[0]?.tracks[index].buffer.sampleRate ?? 44100;
+      await call({type: 'start', frames: result.engine.availableFrames, sampleRate});
+      for (const chunk of result.engine.chunks) {
+        const buffer = chunk.tracks[index].buffer;
+        const left = buffer.getChannelData(0).slice(), right = buffer.getChannelData(1).slice();
+        await call({type: 'chunk', left, right}, [left.buffer, right.buffer]);
+      }
+      const {pages} = await call({type: 'end'});
+      return new Blob(pages, {type: 'audio/ogg'});
+    } finally { worker.terminate(); }
+  }
+  async encodeWav(result, index) {
     const frames = result.engine.availableFrames, parts = [wavHeader(frames)], worker = this.workerFactory();
     try {
       for (const chunk of result.engine.chunks) {

@@ -87,3 +87,44 @@ test('the OpusHead must come from the encoder', () => {
   assert.equal(opusSamples(44100, 44100), 48000);
   assert.equal(opusSamples(1, 44100), 1);
 });
+
+test('a stem is resampled to 48 kHz, padded past the pre-skip and written as Ogg Opus pages', async () => {
+  const {StemOpusCore, STEM_OPUS_CONFIG, stemOpusSupported} = await import('../../examples/wam/projects/StemOpus.js');
+  const received = [];
+  // A WebCodecs AudioEncoder stand-in: one 20 ms packet per 960 samples, the OpusHead with the first.
+  class FakeEncoder {
+    static async isConfigSupported(config) { return {supported: config.codec === 'opus'}; }
+    constructor({output}) { Object.assign(this, {output, buffered: 0, sent: 0, encodeQueueSize: 0, state: 'unconfigured'}); }
+    configure(config) { this.config = config; this.state = 'configured'; }
+    encode(audio) { received.push({frames: audio.numberOfFrames, timestamp: audio.timestamp, rate: audio.sampleRate}); this.buffered += audio.numberOfFrames; this.drain(false); }
+    drain(all) {
+      while (this.buffered >= 960 || (all && this.buffered > 0)) {
+        this.buffered = Math.max(0, this.buffered - 960);
+        const chunk = {byteLength: 3, copyTo: (target) => target.set(SILENCE)};
+        this.output(chunk, this.sent++ ? undefined : {decoderConfig: {description: opusHead().buffer}});
+      }
+    }
+    async flush() { this.drain(true); }
+    close() { this.state = 'closed'; }
+  }
+  class FakeAudioData { constructor(init) { Object.assign(this, init); } close() {} }
+  assert.equal(await stemOpusSupported(FakeEncoder), true);
+  assert.equal(await stemOpusSupported(undefined), false);
+  assert.equal(STEM_OPUS_CONFIG.sampleRate, 48000);
+
+  const frames = 44100 * 2 + 5;
+  const core = new StemOpusCore({frames, sampleRate: 44100, Encoder: FakeEncoder, AudioDataType: FakeAudioData});
+  for (let offset = 0; offset < frames; offset += 30000) {
+    const size = Math.min(30000, frames - offset);
+    await core.push(new Float32Array(size), new Float32Array(size));
+  }
+  const pages = readPages(join(await core.finish()));
+  const samples = Math.round(frames * 48000 / 44100);
+  assert.ok(received.every((audio) => audio.rate === 48000), 'the encoder only sees 48 kHz');
+  assert.equal(received.reduce((total, audio) => total + audio.frames, 0), samples + 1920, 'the source then 40 ms of silence');
+  let time = 0;
+  for (const audio of received) { assert.equal(audio.timestamp, Math.round(time / 48000 * 1e6)); time += audio.frames; }
+  assert.ok(pages.every((page) => page.crcOk));
+  assert.deepEqual([pages.at(-1).flags, pages.at(-1).granule], [4, 312 + samples], 'the last page trims to the source length');
+  assert.equal(core.encoder.state, 'closed');
+});
