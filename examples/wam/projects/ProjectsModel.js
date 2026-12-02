@@ -11,6 +11,23 @@ export const AUDIO_ACCEPT = '.mp3,.wav,.m4a,.aif,.aiff,.ogg,.flac,audio/*';
 export const twoDigits = (count) => String(count).padStart(2, '0');
 export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
+// Downloads in progress (ProjectPlayer.loadProgress), for the transport:
+// "Loading audio · 3/6 · 240 / 530 MB", "Decoding audio · 5/6"; '' when done.
+const megabytes = (bytes) => Math.round(bytes / 1e6);
+export function loadStatusLabel(progress) {
+  if (!progress) return '';
+  const {ready, count, decoding, bytes} = progress;
+  const tracks = `${ready}/${count}`;
+  if (decoding && bytes.total && bytes.received >= bytes.total) return `Decoding audio · ${tracks}`;
+  return ['Loading audio', tracks, bytes.total ? `${megabytes(bytes.received)} / ${megabytes(bytes.total)} MB` : ''].filter(Boolean).join(' · ');
+}
+// One track's download (ProjectPlayer.trackProgress), after its file name.
+export function trackLoadLabel(progress) {
+  if (progress?.decoding) return 'decoding…';
+  if (progress?.total) return `${Math.min(99, Math.floor(progress.received / progress.total * 100))} %`;
+  return 'loading…';
+}
+
 export function clampBpm(value) {
   const bpm = Math.round(Number(value));
   return Number.isFinite(bpm) ? Math.min(BPM_RANGE.max, Math.max(BPM_RANGE.min, bpm)) : BPM_RANGE.default;

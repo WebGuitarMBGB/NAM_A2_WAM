@@ -10,7 +10,7 @@ import {LiveWaveform} from './recording/LiveWaveform.js';
 // Dragging on the ruler draws the loop region (whole bars, Alt: exact
 // positions), shown on the ruler and across every lane; a click seeks.
 import {MeterBallistics, showLevel} from '../LevelMeter.js';
-import {formatClock, instrumentIcon, instrumentLabel, originLabel, panLabel, recordableTrack, resizeLoop, rulerBars, snapLoop, usesTrackPreset, volumeLabel} from './ProjectsModel.js';
+import {formatClock, instrumentIcon, instrumentLabel, originLabel, panLabel, recordableTrack, resizeLoop, rulerBars, snapLoop, trackLoadLabel, usesTrackPreset, volumeLabel} from './ProjectsModel.js';
 
 const element = (tag, className, properties = {}) => Object.assign(document.createElement(tag), {className, ...properties});
 // Pressing one of these in a track header works the control; anywhere else drags the track.
@@ -52,6 +52,7 @@ export class ProjectTimeline {
       if (index !== from && index !== from + 1) this.onMove(id, index > from ? index - 1 : index);
     });
     this.waves = new Map(); // track id -> {peaks, duration} or {state: 'loading' | 'error'}
+    this.loading = new Map(); // track id -> its download (ProjectPlayer.trackProgress) while it loads
     this.length = {bars: 16, seconds: 32};
     this.position = 0;
     this.loopHandles = new LoopAnchors({
@@ -185,6 +186,22 @@ export class ProjectTimeline {
     if (row && duration) row.clip.style.width = `${Math.min(100, (duration / this.length.seconds) * 100)}%`;
   }
 
+  // A track's download progress (null once loaded or failed): the lane says how
+  // far it is, over the stored waveform too, without redrawing the canvas.
+  setLoading(id, progress) {
+    if (progress) this.loading.set(id, progress); else if (!this.loading.delete(id)) return;
+    const row = this.rows.get(id);
+    if (!row) return;
+    row.lane.classList.toggle('loading', Boolean(progress));
+    const wave = this.waves.get(id);
+    if (wave?.peaks && !wave.live) row.clipName.textContent = this.clipLabel(id, row);
+    else if (row.track.audio && wave?.state !== 'error' && !row.lane.classList.contains('ready')) row.note.textContent = `${row.track.audio.filename} · ${trackLoadLabel(progress)}`;
+  }
+  clipLabel(id, row) {
+    const name = row.track.audio?.filename ?? 'Recording DI…';
+    return this.loading?.has(id) ? `${name} · ${trackLoadLabel(this.loading.get(id))}` : name;
+  }
+
   drawWave(id, dirty = null) {
     const row = this.rows.get(id);
     if (!row) return;
@@ -195,7 +212,8 @@ export class ProjectTimeline {
     const ready = !row.track.audio && !wave?.peaks && Boolean(row.arm) && recordableTrack(row.track);
     row.lane.classList.toggle('ready', ready);
     row.note.textContent = ready ? 'Ready to record · arm the track, then Record' : !row.track.audio ? 'No audio file' : wave?.state === 'error' ? `${row.track.audio.filename} · not loaded`
-      : `${row.track.audio.filename} · loading…`;
+      : `${row.track.audio.filename} · ${trackLoadLabel(this.loading?.get(id))}`;
+    row.lane.classList.toggle('loading', Boolean(this.loading?.has(id)));
     row.lane.classList.toggle('empty', !wave?.peaks && (!row.track.audio || wave?.state === 'error'));
     if (row.retry) row.retry.hidden = wave?.state !== 'error' || !row.track.audio || !this.onRetry;
     if (!wave?.live && row.liveRenderer) { row.liveRenderer.destroy(); row.liveRenderer = null; }
@@ -209,7 +227,7 @@ export class ProjectTimeline {
       row.liveRenderer.render(wave, width / this.length.seconds, dirty?.start ?? 0, dirty?.end ?? wave.peaks.length);
       return;
     }
-    row.clipName.textContent = row.track.audio?.filename ?? 'Recording DI…';
+    row.clipName.textContent = this.clipLabel(id, row);
     // Canvas colours: accent on tracks you can record on, neutral elsewhere; brighter once played.
     const colours = globalThis.getComputedStyle?.(row.wave), own = recordableTrack(row.track);
     const colour = (name, fallback) => colours?.getPropertyValue(name).trim() || fallback;

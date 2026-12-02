@@ -27,16 +27,44 @@ export const MIN_LOOP = 0.05; // seconds: a shorter region does not loop
 const disconnect = (from, to) => { try { from.disconnect(to); } catch { /* Not connected. */ } };
 
 const audioKey = (audio) => (audio ? [audio.url, audio.byteSize, audio.filename].join('|') : null);
+const PROGRESS_INTERVAL = 250; // ms: at most four 'progress' events a second while files download
+
+// A response's bytes, counted into channel.received as they arrive (the body is
+// read in chunks when the browser streams it, at once otherwise).
+async function readCounted(response, channel, onChunk) {
+  const reader = response.body?.getReader?.();
+  if (!reader) { const bytes = await response.arrayBuffer(); channel.received = bytes.byteLength; onChunk(); return bytes; }
+  const declared = Number(response.headers?.get?.('content-length')) || 0;
+  if (declared) channel.total = declared;
+  // Content-Length known: one buffer filled in place; otherwise chunks joined at the end.
+  let target = declared ? new Uint8Array(declared) : null;
+  const chunks = [];
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    if (target && channel.received + value.byteLength > target.byteLength) { chunks.push(target.subarray(0, channel.received)); target = null; }
+    if (target) target.set(value, channel.received); else chunks.push(value);
+    channel.received += value.byteLength;
+    onChunk();
+  }
+  if (target) return channel.received === target.byteLength ? target.buffer : target.slice(0, channel.received).buffer;
+  const joined = new Uint8Array(channel.received);
+  let offset = 0;
+  for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.byteLength; }
+  return joined.buffer;
+}
 
 export class ProjectPlayer extends EventTarget {
-  // fetchAudio(url) -> Promise<Response>; timers: {setTimeout, clearTimeout} (tests).
-  constructor(context, {fetchAudio = (url) => fetch(url, {credentials: 'same-origin'}), timers = globalThis, retryDelay = ms => new Promise(resolve => setTimeout(resolve, ms))} = {}) {
+  // fetchAudio(url) -> Promise<Response>; timers (loop turns) and progressTimers
+  // (download progress): {setTimeout, clearTimeout}, replaced in tests.
+  constructor(context, {fetchAudio = (url) => fetch(url, {credentials: 'same-origin'}), timers = globalThis, progressTimers = globalThis, retryDelay = ms => new Promise(resolve => setTimeout(resolve, ms))} = {}) {
     super();
-    Object.assign(this, {context, fetchAudio, timers, retryDelay});
+    Object.assign(this, {context, fetchAudio, timers, progressTimers, retryDelay});
     this.output = context.createGain();
     this.channels = new Map(); // track id -> {playback, gain, pan, insert, key, buffer, voices, monitoring}
     this.liveInput = null; // the live guitar
     this.liveTrack = null; // the track it plays through (liveTrackId())
+    this.progressTimer = null;
     this.offset = 0;
     this.startedAt = 0;
     this.playing = false;
@@ -120,6 +148,7 @@ export class ProjectPlayer extends EventTarget {
         this.stopVoice(channel);
         channel.buffer = null;
         channel.error = null; channel.loading = false; channel.url = track.audio?.url;
+        channel.total = Number(track.audio?.byteSize) || 0; channel.received = 0; channel.decoding = false;
         if (key) void this.load(track.id, channel, track.audio.url);
       }
     }
@@ -197,7 +226,7 @@ export class ProjectPlayer extends EventTarget {
       // Bounded retries for temporary network/server failures, never polling.
       for (let attempt=0; attempt<3; attempt++) {
         if (!current()) return;
-        channel.attempt = attempt; this.changed();
+        channel.attempt = attempt; channel.received = 0; this.changed();
         try {
           const response = await this.fetchAudio(url);
           if (!response.ok) {
@@ -205,7 +234,7 @@ export class ProjectPlayer extends EventTarget {
             error.retryable = response.status >= 500 || response.status === 408 || response.status === 429;
             throw error;
           }
-          bytes = await response.arrayBuffer(); break;
+          bytes = await readCounted(response, channel, () => { if (current()) this.progressed(); }); break;
         } catch(error) {
           if (!current()) return;
           if (attempt === 2 || !(error.retryable || error instanceof TypeError)) throw error;
@@ -213,20 +242,49 @@ export class ProjectPlayer extends EventTarget {
         }
       }
       if (!current()) return;
+      channel.decoding = true; this.progressed();
       const buffer = await this.context.decodeAudioData(bytes);
       if (!current()) return;
-      channel.buffer = buffer; channel.loading = false; channel.error = null;
+      channel.buffer = buffer; channel.loading = false; channel.decoding = false; channel.error = null;
       this.settleAudioReference(channel);
       if (this.playing) this.joinPlayback(channel);
       this.dispatchEvent(new CustomEvent('load', {detail: {id, buffer}}));
       this.changed();
     } catch (error) {
       if (!current()) return;
-      channel.loading = false; channel.error = error;
+      channel.loading = false; channel.decoding = false; channel.error = error;
       this.settleAudioReference(channel);
       this.dispatchEvent(new CustomEvent('error', {detail: {id, error}}));
       this.changed();
     }
+  }
+
+  // Downloads in progress, for the transport and the lanes: null once every
+  // file is decoded or failed. bytes.total is 0 while no size is known.
+  get loadProgress() {
+    const files = [...this.channels.values()].filter((channel) => channel.key && !channel.buffer);
+    if (!files.some((channel) => channel.loading)) return null;
+    const all = [...this.channels.values()].filter((channel) => channel.key);
+    const sum = (key) => all.reduce((total, channel) => total + (channel.buffer ? channel.total || channel.received : channel[key] || 0), 0);
+    return {ready: all.filter((channel) => channel.buffer).length, count: all.length,
+      failed: all.filter((channel) => channel.error && !channel.loading).length,
+      decoding: all.filter((channel) => channel.decoding).length,
+      bytes: {received: sum('received'), total: sum('total')}};
+  }
+
+  // A track's download: {received, total, decoding} while it loads, else null.
+  trackProgress(id) {
+    const channel = this.channels.get(id);
+    return channel?.loading ? {received: channel.received || 0, total: channel.total || 0, decoding: Boolean(channel.decoding)} : null;
+  }
+
+  // Throttled 'progress' event; load, error and every playback change still send 'statechange'.
+  progressed() {
+    if (this.progressTimer) return;
+    this.progressTimer = this.progressTimers.setTimeout(() => {
+      this.progressTimer = null;
+      this.dispatchEvent(new Event('progress'));
+    }, PROGRESS_INTERVAL);
   }
 
   retryFailed() {
@@ -381,6 +439,7 @@ export class ProjectPlayer extends EventTarget {
 
   destroy() {
     this.stop();
+    if (this.progressTimer) { this.progressTimers.clearTimeout(this.progressTimer); this.progressTimer = null; }
     for (const [id, channel] of this.channels) this.remove(id, channel);
     this.output.disconnect();
   }

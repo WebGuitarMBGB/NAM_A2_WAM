@@ -28,7 +28,7 @@ import {StudioSeparationView} from './StudioSeparationView.js';
 import {separationSources} from './StudioSeparation.js';
 import {ProjectTimeline} from './ProjectTimeline.js';
 import {BPM_RANGE, INSTRUMENTS, barBeat, clampBpm, defaultTrackName, describeProject, formatClock, projectTrackCount, timelineTracks,
-  initials, instrumentLabel, originLabel, liveTrackId, loopAround, loopFromBars, loopLabel, loopToBars, moveTrack, rememberLoop, rememberedLoop, nameFromFile, orderChanged, peopleWithAccess, shareSummary, plural, presetValue, timelineLength, toggleMonitoring,
+  initials, instrumentLabel, originLabel, liveTrackId, loadStatusLabel, loopAround, loopFromBars, loopLabel, loopToBars, moveTrack, rememberLoop, rememberedLoop, nameFromFile, orderChanged, peopleWithAccess, shareSummary, plural, presetValue, timelineLength, toggleMonitoring,
   tempoLabel, trackChanges, twoDigits, MIX_FIELDS, usesPreset, usesTrackPreset, withInstrument, defaultPresetFields, SHARE_ROLES, CONTRIBUTIONS_VISIBILITIES} from './ProjectsModel.js';
 
 const LAST_PROJECT_KEY = 'nam-a2-wam.project';
@@ -161,6 +161,7 @@ export class ProjectsWorkspace extends EventTarget {
     viewport?.addEventListener('pointerdown', () => { viewport.dataset.pointerFocus = ''; });
     viewport?.addEventListener('blur', () => { if (document.hasFocus()) delete viewport.dataset.pointerFocus; });
     player?.addEventListener('statechange', () => this.renderTransport());
+    player?.addEventListener('progress', () => this.renderLoading());
     player?.addEventListener('load', ({detail: {id, buffer}}) => {
       this.maybeDetectTempo(id,buffer);
       const wave = this.timeline.waves.get(id);
@@ -1202,6 +1203,16 @@ export class ProjectsWorkspace extends EventTarget {
       this.replaceSummary(project);this.render();return true;
     }catch{return false;}
   }
+  // Saved audio still downloading: the transport and each lane say how far it is.
+  renderLoading() {
+    const label = loadStatusLabel(this.player?.loadProgress);
+    const status = this.$('projectLoadStatus');
+    if (status) { status.textContent = label; status.hidden = !label; }
+    const play = this.$('projectPlay');
+    if (play?.disabled) play.title = label ? `${label}; Play starts once the audio has arrived.` : 'Record or import audio first; playback becomes available when audio is ready.';
+    if (this.timeline?.setLoading) for (const id of this.timeline.rows.keys()) this.timeline.setLoading(id, this.player?.trackProgress?.(id) ?? null);
+    return label;
+  }
   renderTransport() {
     const {player} = this;
     const playing = Boolean(player?.playing);
@@ -1209,7 +1220,8 @@ export class ProjectsWorkspace extends EventTarget {
     const play = this.$('projectPlay');
     play.disabled = player?.ready === false || !player?.duration;
     play.setAttribute('icon', playing ? 'pause' : 'play');
-    play.title = play.disabled ? 'Record or import audio first; playback becomes available when audio is ready.' : playing ? 'Pause' : 'Play';
+    if (!play.disabled) play.title = playing ? 'Pause' : 'Play';
+    this.renderLoading();
     play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     play.setAttribute('aria-pressed', String(playing));
 
