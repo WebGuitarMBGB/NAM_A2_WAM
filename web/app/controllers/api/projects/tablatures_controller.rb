@@ -51,6 +51,13 @@ class Api::Projects::TablaturesController < Api::BaseController
       if %w[Default ScoreTab Tab Score].include?(vs["staveProfile"].to_s)
         clean_vs["staveProfile"] = vs["staveProfile"].to_s
       end
+      if %w[page ribbon].include?(vs["layoutMode"].to_s)
+        clean_vs["layoutMode"] = vs["layoutMode"].to_s
+      end
+      if vs["dockHeight"].present?
+        h = vs["dockHeight"].to_i
+        clean_vs["dockHeight"] = h if h >= 150 && h <= 700
+      end
       tablature.view_state = clean_vs
     end
     if payload.key?(:alignment) || payload.key?("alignment")

@@ -95,6 +95,8 @@ export class TabAlignPanel {
 
     this.open = false;
     this.expanded = false;
+    this.layoutMode = 'page'; // 'page' (right side) | 'ribbon' (bottom horizontal strip)
+    this.dockHeight = 260;
     this.alignmentDrawerOpen = false;
     this.alphaTab = null;
     this.api = null;
@@ -106,7 +108,8 @@ export class TabAlignPanel {
     this.syncApplied = false;
     this.currentProjectId = null;
     this.zoom = 1.0;
-    this.staveProfileKey = 'Default';
+    this.staveProfileKey = 'Tab';
+    this.lastRibbonScrollSec = null;
     this.destroyed = false;
 
     // TA3 Beat This! state
@@ -158,6 +161,7 @@ export class TabAlignPanel {
       onTick: (sec) => {
         this.updateClockReadout(sec);
         this.gridClick?.onAudioPosition(sec);
+        this.syncRibbonScroll(sec);
       },
     });
 
@@ -224,6 +228,15 @@ export class TabAlignPanel {
     }, 'Retirer');
     this.removeBtn.onclick = () => this.removeTablature();
 
+    this.layoutBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn',
+      id: 'tabAlignLayoutBtn',
+      ariaPressed: 'false',
+      title: 'Afficher en ruban horizontal épinglé sous les pistes audio',
+    }, 'Vue ruban');
+    this.layoutBtn.onclick = () => this.setLayoutMode(this.layoutMode === 'ribbon' ? 'page' : 'ribbon');
+
     this.expandBtn = el('button', {
       type: 'button',
       className: 'tab-align-btn',
@@ -242,6 +255,17 @@ export class TabAlignPanel {
     }, '✕');
     this.closeBtn.onclick = () => this.setOpen(false);
 
+    this.resizerEl = el('div', {
+      className: 'tab-align-resizer',
+      id: 'tabAlignResizer',
+      role: 'separator',
+      ariaOrientation: 'horizontal',
+      ariaLabel: 'Redimensionner la hauteur du ruban tablature',
+      title: 'Glisser pour ajuster la hauteur du ruban',
+      hidden: true,
+    });
+    this.bindResizer(this.resizerEl);
+
     const header = el('header', {className: 'tab-align-header'},
       el('div', {className: 'tab-align-heading'}, this.titleEl, this.statusBadge),
       el('div', {className: 'tab-align-actions'},
@@ -249,6 +273,7 @@ export class TabAlignPanel {
         this.quickAlignBtn,
         this.alignToggleBtn,
         this.removeBtn,
+        this.layoutBtn,
         this.expandBtn,
         this.closeBtn,
       ),
@@ -289,9 +314,9 @@ export class TabAlignPanel {
     this.zoomSelect.onchange = () => this.setZoom(Number(this.zoomSelect.value));
 
     this.profileSelect = el('select', {id: 'tabAlignProfile', ariaLabel: 'Affichage portée et tablature'},
-      el('option', {value: 'Default', selected: true}, 'Auto'),
+      el('option', {value: 'Tab', selected: true}, 'Tablature'),
       el('option', {value: 'ScoreTab'}, 'Tab + Portée'),
-      el('option', {value: 'Tab'}, 'Tablature'),
+      el('option', {value: 'Default'}, 'Auto'),
       el('option', {value: 'Score'}, 'Portée'),
     );
     this.profileSelect.onchange = () => this.setStaveProfile(this.profileSelect.value);
@@ -331,6 +356,7 @@ export class TabAlignPanel {
     );
 
     this.panelEl.append(
+      this.resizerEl,
       this.fileInput,
       header,
       this.liveProgressStrip,
@@ -1221,6 +1247,69 @@ export class TabAlignPanel {
     }
   }
 
+  bindResizer(handle) {
+    if (!handle) return;
+    let dragging = false;
+    let startY = 0;
+    let startHeight = this.dockHeight;
+
+    handle.addEventListener('pointerdown', (ev) => {
+      if (this.layoutMode !== 'ribbon' || this.expanded) return;
+      dragging = true;
+      startY = ev.clientY;
+      startHeight = this.panelEl?.getBoundingClientRect?.().height || this.dockHeight;
+      handle.classList.add('is-dragging');
+      try { handle.setPointerCapture(ev.pointerId); } catch {}
+      ev.preventDefault();
+    });
+
+    handle.addEventListener('pointermove', (ev) => {
+      if (!dragging) return;
+      const maxH = Math.min(700, Math.round((globalThis.innerHeight || 900) * 0.68));
+      const next = Math.max(150, Math.min(maxH, Math.round(startHeight - (ev.clientY - startY))));
+      if (next !== this.dockHeight) {
+        this.dockHeight = next;
+        this.panelEl?.style?.setProperty('--tab-dock-height', `${next}px`);
+      }
+    });
+
+    const finish = (ev) => {
+      if (!dragging) return;
+      dragging = false;
+      handle.classList.remove('is-dragging');
+      try { handle.releasePointerCapture(ev.pointerId); } catch {}
+      if (this.scoreInfo && Math.abs(this.dockHeight - startHeight) >= 2) {
+        this.markTabDirty();
+      }
+    };
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+  }
+
+  setLayoutMode(mode, {silent = false} = {}) {
+    const next = mode === 'ribbon' ? 'ribbon' : 'page';
+    const changed = next !== this.layoutMode;
+    this.layoutMode = next;
+    this.renderState();
+    if (this.api && this.alphaTab) {
+      const targetLayout = next === 'ribbon'
+        ? this.alphaTab.LayoutMode.Horizontal
+        : this.alphaTab.LayoutMode.Page;
+      this.api.settings.display.layoutMode = targetLayout;
+      // In ribbon mode, our 60 fps syncRibbonScroll() centers the playhead smoothly without bar-by-bar jumps.
+      this.api.settings.player.scrollMode = next === 'ribbon'
+        ? this.alphaTab.ScrollMode.Off
+        : this.alphaTab.ScrollMode.Continuous;
+      this.api.updateSettings();
+      if (this.score && this.selectedTrackIndices.size > 0) {
+        globalThis.requestAnimationFrame?.(() => {
+          try { this.api?.render(); } catch {}
+        });
+      }
+    }
+    if (changed && !silent && this.scoreInfo) this.markTabDirty();
+  }
+
   setExpanded(expanded, {silent = false} = {}) {
     const next = Boolean(expanded) && this.open;
     const changed = next !== this.expanded;
@@ -1325,6 +1414,13 @@ export class TabAlignPanel {
         this.staveProfileKey = vs.staveProfile;
         if (this.profileSelect) this.profileSelect.value = this.staveProfileKey;
       }
+      if (vs.layoutMode === 'ribbon' || vs.layoutMode === 'page') {
+        this.setLayoutMode(vs.layoutMode, {silent: true});
+      }
+      if (Number.isFinite(Number(vs.dockHeight)) && Number(vs.dockHeight) >= 150 && Number(vs.dockHeight) <= 700) {
+        this.dockHeight = Math.round(Number(vs.dockHeight));
+        this.panelEl?.style?.setProperty('--tab-dock-height', `${this.dockHeight}px`);
+      }
       if (typeof vs.expanded === 'boolean') {
         this.setExpanded(vs.expanded, {silent: true});
       }
@@ -1383,6 +1479,8 @@ export class TabAlignPanel {
         zoom: this.zoom,
         expanded: this.expanded,
         staveProfile: this.staveProfileKey,
+        layoutMode: this.layoutMode,
+        dockHeight: this.dockHeight,
       },
       alignment,
     });
@@ -1407,6 +1505,11 @@ export class TabAlignPanel {
     this.currentProjectId = nextId;
     const epoch = ++this.projectLoadEpoch;
     this.savedTablature = project?.tablature ?? null;
+    this.layoutMode = 'page';
+    this.dockHeight = 260;
+    this.staveProfileKey = 'Tab';
+    if (this.profileSelect) this.profileSelect.value = 'Tab';
+    this.lastRibbonScrollSec = null;
     this.clearScore({markDeleted: false});
 
     if (project?.tablature?.fileUrl) {
@@ -1429,14 +1532,29 @@ export class TabAlignPanel {
       this.tracksCanvasEl.append(this.panelEl);
     }
 
+    const isRibbon = this.layoutMode === 'ribbon';
     this.panelEl.hidden = !this.open;
     this.toggleButton?.setAttribute('aria-expanded', String(this.open));
     this.toggleButton?.classList.toggle('is-active', this.open);
+    this.layoutBtn?.setAttribute('aria-pressed', String(isRibbon));
+    this.layoutBtn?.classList.toggle('is-active', isRibbon);
+    if (this.layoutBtn) {
+      this.layoutBtn.textContent = isRibbon ? 'Vue page' : 'Vue ruban';
+      this.layoutBtn.title = isRibbon
+        ? 'Afficher en vue page à droite des pistes audio'
+        : 'Afficher en ruban horizontal épinglé sous les pistes audio';
+    }
     this.expandBtn?.setAttribute('aria-pressed', String(this.expanded));
     if (this.expandBtn) this.expandBtn.textContent = this.expanded ? 'Réduire' : 'Agrandir';
     this.splitHostEl?.classList.toggle('has-tab-panel', this.open && hasProject);
+    this.splitHostEl?.classList.toggle('tab-panel-ribbon', this.open && hasProject && isRibbon);
     this.splitHostEl?.classList.toggle('tab-panel-expanded', this.expanded && hasProject);
+    this.panelEl.classList.toggle('is-ribbon', isRibbon);
     this.panelEl.classList.toggle('is-expanded', this.expanded);
+    this.panelEl.style.setProperty('--tab-dock-height', `${this.dockHeight}px`);
+    if (this.resizerEl) {
+      this.resizerEl.hidden = !(this.open && hasProject && isRibbon && !this.expanded);
+    }
   }
 
   showError(message) {
@@ -1461,13 +1579,18 @@ export class TabAlignPanel {
     settings.core.useWorkers = true;
     settings.display.scale = this.zoom;
     settings.display.staveProfile = alphaTab.StaveProfile[this.staveProfileKey] ?? alphaTab.StaveProfile.Default;
+    settings.display.layoutMode = this.layoutMode === 'ribbon'
+      ? alphaTab.LayoutMode.Horizontal
+      : alphaTab.LayoutMode.Page;
     settings.player.playerMode = alphaTab.PlayerMode.EnabledExternalMedia;
     settings.player.enableCursor = true;
     settings.player.enableSeekToClick = true;
     settings.player.enablePlaybackRangeSelection = true;
     settings.player.enableElementHighlighting = true;
     settings.player.scrollElement = this.scoreViewportEl;
-    settings.player.scrollMode = alphaTab.ScrollMode.Continuous;
+    settings.player.scrollMode = this.layoutMode === 'ribbon'
+      ? alphaTab.ScrollMode.Off
+      : alphaTab.ScrollMode.Continuous;
 
     const api = new alphaTab.AlphaTabApi(this.scoreSurfaceEl, settings);
     this.api = api;
@@ -1565,6 +1688,12 @@ export class TabAlignPanel {
       }
       this.api.settings.display.scale = this.zoom;
       this.api.settings.display.staveProfile = this.alphaTab.StaveProfile[this.staveProfileKey] ?? this.alphaTab.StaveProfile.Default;
+      this.api.settings.display.layoutMode = this.layoutMode === 'ribbon'
+        ? this.alphaTab.LayoutMode.Horizontal
+        : this.alphaTab.LayoutMode.Page;
+      this.api.settings.player.scrollMode = this.layoutMode === 'ribbon'
+        ? this.alphaTab.ScrollMode.Off
+        : this.alphaTab.ScrollMode.Continuous;
       this.api.updateSettings();
       const ok = this.api.load(bytes, renderTracks);
       if (ok === false) {
@@ -1785,6 +1914,36 @@ export class TabAlignPanel {
 
   updateClockReadout(sec) {
     if (this.clockReadoutEl) this.clockReadoutEl.textContent = `Audio : ${formatSeconds(sec)}`;
+  }
+
+  syncRibbonScroll(sec) {
+    if (this.layoutMode !== 'ribbon' || !this.open || !this.score || !this.scoreViewportEl || !this.scoreSurfaceEl) {
+      return;
+    }
+    const playing = Boolean(this.player?.playing);
+    const seekChanged = this.lastRibbonScrollSec === null || Math.abs(sec - this.lastRibbonScrollSec) > 0.03;
+    this.lastRibbonScrollSec = sec;
+    if (!playing && !seekChanged) return;
+
+    const cursorEl = this.scoreSurfaceEl.querySelector('.at-cursor-beat');
+    if (!cursorEl) return;
+    const vp = this.scoreViewportEl;
+    const maxScroll = Math.max(0, vp.scrollWidth - vp.clientWidth);
+    if (maxScroll <= 0) return;
+
+    const vpRect = vp.getBoundingClientRect();
+    const curRect = cursorEl.getBoundingClientRect();
+    if (!vpRect.width || !curRect.height) return;
+
+    const cursorContentX = (curRect.left - vpRect.left) + vp.scrollLeft + (curRect.width * 0.5);
+    const targetScrollLeft = Math.max(0, Math.min(maxScroll, cursorContentX - vp.clientWidth * 0.5));
+    const diff = targetScrollLeft - vp.scrollLeft;
+
+    if (!playing || Math.abs(diff) > 320) {
+      vp.scrollLeft = targetScrollLeft;
+    } else if (Math.abs(diff) > 0.5) {
+      vp.scrollLeft += diff * 0.35;
+    }
   }
 
   destroy() {

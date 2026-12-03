@@ -45,10 +45,16 @@ class Api::ProjectTablaturesTest < ActionDispatch::IntegrationTest
       score: { sha256: expected_sha },
       syncPoints: [ { barIndex: 0, barPosition: 0, barOccurence: 0, audioSec: 0.5 } ],
     }
-    put api_project_tablature_path(project), params: { alignment: alignment, visibleTrackIndices: [ 0 ] }, as: :json
+    put api_project_tablature_path(project), params: {
+      alignment: alignment,
+      visibleTrackIndices: [ 0 ],
+      viewState: { zoom: 0.8, expanded: false, staveProfile: "Tab", layoutMode: "ribbon", dockHeight: 280 },
+    }, as: :json
     assert_response :success
     assert_equal true, response.parsed_body["synced"]
     assert_equal [ 0 ], response.parsed_body["visibleTrackIndices"]
+    assert_equal "ribbon", response.parsed_body.dig("viewState", "layoutMode")
+    assert_equal 280, response.parsed_body.dig("viewState", "dockHeight")
     assert_equal 0.5, response.parsed_body.dig("alignment", "syncPoints", 0, "audioSec")
 
     # Shared member can download the GP file, but cannot overwrite or delete it.
