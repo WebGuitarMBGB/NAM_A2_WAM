@@ -13,7 +13,7 @@ module ProjectJson
 
   def full(project, viewer)
     permissions = project.permissions_for(viewer)
-    tracks = visible_tracks(project, viewer, project.tracks.with_attached_audio.includes(:preset, :separation))
+    tracks = visible_tracks(project, viewer, project.tracks.with_attached_audio.includes(:preset, :separation, :creator))
     mixes = viewer ? TrackMix.where(user: viewer, track_id: tracks.map(&:id)).index_by(&:track_id) : {}
     track_json = tracks.map do |track|
       json = self.track(track)
@@ -59,7 +59,7 @@ module ProjectJson
 
   def track(track)
     { id: track.id, position: track.position, timelineVisible: track.timeline_visible, removedAt: track.removed_at, name: track.name, origin: track.origin, instrument: track.instrument,
-      importMetadata: track.import_metadata, creatorId: track.creator_id, separationId: track.separation_id, sourceRole: track.source_role, presetId: track.preset_id, presetName: track.preset&.name, factoryPreset: track.factory_preset,
+      importMetadata: track.import_metadata, creatorId: track.creator_id, creatorName: track.creator&.display_name, separationId: track.separation_id, sourceRole: track.source_role, presetId: track.preset_id, presetName: track.preset&.name, factoryPreset: track.factory_preset,
       recording: track.recording, recordingVersionId: track.recording_version_id, previousRecordingVersionId: track.recording&.dig("previousVersionId"), presetSnapshot: track.preset_snapshot, snapshotId: track.snapshot_id,
       volume: track.volume, pan: track.pan, mute: track.mute, solo: track.solo, inputMonitoring: track.input_monitoring,
       waveform: track.waveform_peaks && { peaks: track.waveform_peaks, duration: track.separation.manifest["frames"].to_f / 44100 },

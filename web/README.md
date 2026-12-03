@@ -141,6 +141,16 @@ location /rack/ {
 Rack assets have no digests, so they are sent with `Cache-Control: public,
 no-cache` (cheap 304 revalidation; a deploy never mixes old and new modules).
 
+The rack page (`/rack/`, which embeds the signed-in user), `/api/me` and every
+`/api/*` JSON answer, refusals included, are sent with `Cache-Control:
+no-store` (`ApplicationController#forbid_storage`). Chrome restores a
+discarded tab, and goes back or forward, from its disk cache without asking
+the server, however old the copy: a tab left in the background once showed a
+project list from a week before. no-store keeps these answers out of the cache
+and drops a copy stored earlier. Saved audio (`/api/backing_tracks/:id/audio`,
+track audio) keeps `private, max-age=3600`. Regression check:
+`test/integration/no_store_test.rb`.
+
 Under `require-corp`, any cross-origin subresource needs CORS or CORP: the
 TONE3000 artwork is loaded with `crossorigin="anonymous"`; keep doing so for
 any new third-party image. Check with `window.crossOriginIsolated === true` in
@@ -190,7 +200,11 @@ https://<APP_HOST>/rack/index.html
   without reloading and answers `rack-open`, and the sign-in tab closes; with
   no rack open, the tab goes to `/rack/`. A tab with other history cannot
   close itself (letter_opener in development opens the link in place): it
-  then says the rack is signed in. A used link reopened while signed in
+  then says the rack is signed in. A rack tab that missed the message (frozen
+  in the background, restored from the back/forward cache) asks `/api/me`
+  again when it is shown, and switches account if the cookie now belongs to
+  someone else. A rack tab whose account changes this way says so in its
+  status line ("Now signed in as …", "Signed out"). A used link reopened while signed in
   redirects to `/rack/`.
 
 ## Environment variables (production)

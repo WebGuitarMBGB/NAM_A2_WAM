@@ -17,6 +17,26 @@ test('the product distribution includes every root rack JavaScript module', asyn
   }
 });
 
+// Modules served from the distribution (under /rack/ in production) must not
+// reach the repository layout: every relative import resolves inside it.
+test('every relative module import in the product distribution resolves to a shipped file', async () => {
+  const dist = new URL('../', directory), missing = [];
+  const walk = async (folder) => {
+    for (const entry of await readdir(folder, {withFileTypes: true})) {
+      const url = new URL(entry.name + (entry.isDirectory() ? '/' : ''), folder);
+      if (entry.isDirectory()) { if (!['node_modules', 'model-assets', 'wamPlugins'].includes(entry.name)) await walk(url); continue; } // wamPlugins: vendored plugin bundles
+      if (!entry.name.endsWith('.js')) continue;
+      const code = (await readFile(url, 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); // JSDoc import() types are not modules
+      for (const [, specifier] of code.matchAll(/(?:\bimport\s*\(\s*|\bfrom\s*|^\s*import\s*)['"](\.{1,2}\/[^'"]+)['"]/gm)) {
+        const target = new URL(specifier, url);
+        if (!target.href.startsWith(dist.href) || !existsSync(target)) missing.push(`${url.href.slice(dist.href.length)} -> ${specifier}`);
+      }
+    }
+  };
+  await walk(dist);
+  assert.deepEqual(missing, []);
+});
+
 test('the product distribution keeps waveform dependencies without the separation laboratory, including the native model assets', async () => {
   assert.deepEqual((await readdir(directory)).sort(), [...new Set(STUDIO_RUNTIME_ASSETS.map(path => path.split('/')[0]))].sort());
   for (const file of ['renderer.js', 'renderer-utils.js', 'event-emitter.js', 'LICENSE', 'NOTICE.md', 'integrity.json']) {

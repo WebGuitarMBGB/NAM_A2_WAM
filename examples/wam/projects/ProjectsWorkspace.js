@@ -29,7 +29,7 @@ import {separationSources} from './StudioSeparation.js';
 import {TabAlignPanel} from './tab-align/TabAlignPanel.js';
 import {ProjectTimeline} from './ProjectTimeline.js';
 import {BPM_RANGE, INSTRUMENTS, barBeat, clampBpm, defaultTrackName, describeProject, formatClock, projectTrackCount, timelineTracks,
-  initials, instrumentLabel, originLabel, liveTrackId, loopAround, loopFromBars, loopLabel, loopToBars, moveTrack, rememberLoop, rememberedLoop, nameFromFile, orderChanged, peopleWithAccess, shareSummary, plural, presetValue, timelineLength, toggleMonitoring,
+  initials, instrumentLabel, originLabel, liveTrackId, loadStatusLabel, loopAround, loopFromBars, loopLabel, loopToBars, moveTrack, rememberLoop, rememberedLoop, nameFromFile, orderChanged, peopleWithAccess, shareSummary, plural, presetValue, timelineLength, toggleMonitoring,
   tempoLabel, trackChanges, twoDigits, MIX_FIELDS, usesPreset, usesTrackPreset, withInstrument, defaultPresetFields, SHARE_ROLES, CONTRIBUTIONS_VISIBILITIES} from './ProjectsModel.js';
 
 const LAST_PROJECT_KEY = 'nam-a2-wam.project';
@@ -162,6 +162,7 @@ export class ProjectsWorkspace extends EventTarget {
     viewport?.addEventListener('pointerdown', () => { viewport.dataset.pointerFocus = ''; });
     viewport?.addEventListener('blur', () => { if (document.hasFocus()) delete viewport.dataset.pointerFocus; });
     player?.addEventListener('statechange', () => this.renderTransport());
+    player?.addEventListener('progress', () => this.renderLoading());
     player?.addEventListener('load', ({detail: {id, buffer}}) => {
       this.maybeDetectTempo(id,buffer);
       const wave = this.timeline.waves.get(id);
@@ -233,6 +234,11 @@ export class ProjectsWorkspace extends EventTarget {
   get permissions() { const owned = this.owned; return this.project?.permissions ?? {role: owned ? 'owner' : 'viewer', editProject: owned, addTracks: owned, editAllTracks: owned}; }
   get canAddTracks() { return Boolean(this.project && this.permissions.addTracks); }
   get canReorder() { return Boolean(this.project && this.permissions.editAllTracks); }
+  // The name of whoever added the track, when it is someone else; nothing on yours or on tracks with no author.
+  authorLabel(track) {
+    return track?.creatorName && track.creatorId !== this.account?.user?.id ? track.creatorName : '';
+  }
+
   canEditTrack(track) {
     const {editAllTracks, addTracks} = this.permissions;
     return Boolean(track && this.project && (editAllTracks || (addTracks && track.creatorId != null && track.creatorId === this.account?.user?.id)));
@@ -268,7 +274,7 @@ export class ProjectsWorkspace extends EventTarget {
 
   async load() {
     this.recording?.clear();
-    this.accountLoadEpoch=(this.accountLoadEpoch??0)+1;
+    const epoch=this.accountLoadEpoch=(this.accountLoadEpoch??0)+1;
     this.saving = false;
     this.history?.clear();
     this.audioImportDialog?.close();
@@ -276,8 +282,13 @@ export class ProjectsWorkspace extends EventTarget {
     this.projects = [];
     this.presets = [];
     if (this.available && this.signedIn) {
-      try { [this.projects, this.presets] = await Promise.all([this.api.listProjects(), this.api.listPresets()]); }
-      catch (error) { this.report(`Projects not loaded: ${error.message}`, true); }
+      // A later load (the account changed meanwhile) wins: this answer is another user's.
+      let lists = null, failure = null;
+      try { lists = await Promise.all([this.api.listProjects(), this.api.listPresets()]); }
+      catch (error) { failure = error; }
+      if (epoch !== this.accountLoadEpoch) return;
+      if (lists) [this.projects, this.presets] = lists;
+      else this.report(`Projects not loaded: ${failure.message}`, true);
     }
     // Studio opens on Home; only a shared-project link (takeLinkedProject) opens one, once signed in.
     const linked = this.openLinked ? this.linkedProject() : null;
@@ -1216,6 +1227,16 @@ export class ProjectsWorkspace extends EventTarget {
       this.replaceSummary(project);this.render();return true;
     }catch{return false;}
   }
+  // Saved audio still downloading: the transport and each lane say how far it is.
+  renderLoading() {
+    const label = loadStatusLabel(this.player?.loadProgress);
+    const status = this.$('projectLoadStatus');
+    if (status) { status.textContent = label; status.hidden = !label; }
+    const play = this.$('projectPlay');
+    if (play?.disabled) play.title = label ? `${label}; Play starts once the audio has arrived.` : 'Record or import audio first; playback becomes available when audio is ready.';
+    if (this.timeline?.setLoading) for (const id of this.timeline.rows.keys()) this.timeline.setLoading(id, this.player?.trackProgress?.(id) ?? null);
+    return label;
+  }
   renderTransport() {
     const {player} = this;
     const playing = Boolean(player?.playing);
@@ -1223,7 +1244,8 @@ export class ProjectsWorkspace extends EventTarget {
     const play = this.$('projectPlay');
     play.disabled = player?.ready === false || !player?.duration;
     play.setAttribute('icon', playing ? 'pause' : 'play');
-    play.title = play.disabled ? 'Record or import audio first; playback becomes available when audio is ready.' : playing ? 'Pause' : 'Play';
+    if (!play.disabled) play.title = playing ? 'Pause' : 'Play';
+    this.renderLoading();
     play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     play.setAttribute('aria-pressed', String(playing));
 
@@ -1374,6 +1396,11 @@ export class ProjectsWorkspace extends EventTarget {
     this.$('projectMeta').textContent = description?.meta ?? (this.projects.length ? '' : 'Record and mix your ideas track by track.');
     this.$('projectMeta').title = this.$('projectMeta').textContent;
     this.$('projectEdit').hidden = !owned;
+    const role = this.$('projectRole'), roleTag = description?.role;
+    role.hidden = !roleTag;
+    role.textContent = roleTag?.label ?? '';
+    role.title = roleTag?.help ?? '';
+    role.setAttribute('aria-label', roleTag ? `${roleTag.label}: ${roleTag.help}` : '');
     const state = this.$('projectSaveState');
     state.textContent = description?.saveState ?? '';
     state.setAttribute('tone', dirty ? 'warning' : canAddTracks ? 'success' : 'neutral');
@@ -1435,7 +1462,7 @@ export class ProjectsWorkspace extends EventTarget {
 
   renderTracks() {
     const tracks = this.displayTracks;
-    this.timeline.render(tracks, {selectedId: this.selectedId, editable: (track) => this.canEditTrack(track), reorderable: this.canReorder, structuralLock: this.separation?.result ? (this.separation.busy ? 'Stop separation, then Save project to edit these instruments.' : 'Save project to edit these instruments and enable Undo/Redo.') : '', presetName: (track) => this.toneLabel(track), separateLabel: (track) => (this.owned ? this.separateLabel(track) : ''), ownMix: (track) => this.hasOwnMix(track)});
+    this.timeline.render(tracks, {selectedId: this.selectedId, editable: (track) => this.canEditTrack(track), reorderable: this.canReorder, structuralLock: this.separation?.result ? (this.separation.busy ? 'Stop separation, then Save project to edit these instruments.' : 'Save project to edit these instruments and enable Undo/Redo.') : '', presetName: (track) => this.toneLabel(track), separateLabel: (track) => (this.owned ? this.separateLabel(track) : ''), ownMix: (track) => this.hasOwnMix(track), author: (track) => this.authorLabel(track)});
     const tempo = this.$('projectTimelineTempo'), label = this.project ? tempoLabel(this.project, signatureOf(this.project.timeSignature)) : null;
     tempo.textContent = label?.text ?? '';
     tempo.title = label?.title ?? '';

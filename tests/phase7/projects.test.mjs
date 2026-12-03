@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tempoLabel, barBeat, loopAround, loopFromBars, loopLabel, loopToBars, rememberLoop, rememberedLoop, snapLoop, clampBpm, initials, moveTrack, orderChanged, peopleWithAccess, shareSummary, defaultTrackName, describeProject, formatClock, groupProjects, liveTrackId, nameFromFile, panLabel, presetFields, presetValue,
-  usesTrackPreset, originLabel, projectOptionLabel, rulerBars, timelineLength, toggleMonitoring, trackChanges, trackGain, volumeLabel, withInstrument, INSTRUMENTS, instrumentIcon}
+  usesTrackPreset, originLabel, projectOptionLabel, rulerBars, timelineLength, toggleMonitoring, trackChanges, trackGain, volumeLabel, withInstrument, INSTRUMENTS, instrumentIcon, loadStatusLabel, trackLoadLabel}
   from '../../examples/wam/projects/ProjectsModel.js';
 import {ProjectPlayer} from '../../examples/wam/projects/ProjectPlayer.js';
 import {TrackTones, needsTone} from '../../examples/wam/projects/TrackTones.js';
@@ -327,6 +327,81 @@ test('a file that cannot be loaded is reported for its track', async () => {
   assert.equal(id, 7);
   assert.match(error.message, /404/u);
   assert.equal(player.duration, 0);
+});
+
+// A streamed response the test feeds chunk by chunk.
+function streamedResponse(contentLength) {
+  const queue = [], waiting = [];
+  const push = (item) => { const next = waiting.shift(); if (next) next(item); else queue.push(item); };
+  return {
+    response: {ok: true, headers: {get: (name) => (name.toLowerCase() === 'content-length' && contentLength ? String(contentLength) : null)},
+      body: {getReader: () => ({read: () => (queue.length ? Promise.resolve(queue.shift()) : new Promise((resolve) => waiting.push(resolve)))})}},
+    send: (size) => push({done: false, value: new Uint8Array(size).fill(1)}),
+    end: () => push({done: true}),
+  };
+}
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test('downloads report their progress in bytes, then decoding, then nothing once every file is ready', async () => {
+  const streams = {a: streamedResponse(100), b: streamedResponse(0)};
+  const progressTimers = fakeTimers();
+  const decodes = [];
+  const context = {...fakeContext(), decodeAudioData: (data) => new Promise((resolve) => decodes.push(() => resolve({duration: data.byteLength / 10, length: data.byteLength})))};
+  const player = new ProjectPlayer(context, {fetchAudio: async (url) => streams[url.split('/').pop()].response, progressTimers});
+  const progress = [];
+  player.addEventListener('progress', () => progress.push(player.loadProgress));
+  player.setTracks([{id: 1, volume: 80, pan: 0, audio: {url: '/audio/a', byteSize: 100, filename: 'a.wav'}},
+    {id: 2, volume: 80, pan: 0, audio: {url: '/audio/b', byteSize: 50, filename: 'b.wav'}}, {id: 3, volume: 80, pan: 0, audio: null}]);
+  await flush();
+  assert.deepEqual(player.loadProgress, {ready: 0, count: 2, failed: 0, decoding: 0, bytes: {received: 0, total: 150}}, 'sizes from the project before any byte');
+
+  streams.a.send(40); streams.b.send(20); await flush();
+  assert.deepEqual(player.loadProgress.bytes, {received: 60, total: 150});
+  assert.deepEqual(player.trackProgress(1), {received: 40, total: 100, decoding: false});
+  assert.equal(player.trackProgress(3), null, 'a track without audio does not load');
+  assert.equal(progress.length, 0, 'progress events are throttled');
+  progressTimers.run();
+  assert.equal(progress.length, 1);
+  streams.a.send(10); streams.b.send(10); await flush();
+  assert.ok(progressTimers.pending, 'one event is scheduled for several chunks');
+
+  streams.a.send(50); streams.a.end(); await flush();
+  assert.equal(player.trackProgress(1).decoding, true, 'every byte received: decoding');
+  assert.equal(player.loadProgress.decoding, 1);
+  decodes.shift()(); await flush();
+  assert.equal(player.channels.get(1).buffer.length, 100, 'the chunks fill the declared length');
+  assert.deepEqual(player.loadProgress, {ready: 1, count: 2, failed: 0, decoding: 0, bytes: {received: 130, total: 150}});
+
+  streams.b.send(25); streams.b.end(); await flush();
+  assert.equal(player.channels.get(2).total, 50, 'no Content-Length: the size from the project');
+  decodes.shift()(); await flush();
+  assert.equal(player.channels.get(2).buffer.length, 55, 'chunks joined when the size differs');
+  assert.equal(player.loadProgress, null, 'nothing loading');
+  assert.equal(player.trackProgress(2), null);
+  player.destroy();
+  assert.equal(progressTimers.pending, null, 'destroy cancels a pending event');
+});
+
+test('Studio says how far the saved audio has downloaded, on the transport and each lane', () => {
+  assert.equal(loadStatusLabel(null), '');
+  assert.equal(loadStatusLabel({ready: 3, count: 6, failed: 0, decoding: 0, bytes: {received: 240.4e6, total: 531e6}}), 'Loading audio · 3/6 · 240 / 531 MB');
+  assert.equal(loadStatusLabel({ready: 0, count: 2, failed: 0, decoding: 0, bytes: {received: 0, total: 0}}), 'Loading audio · 0/2', 'no size known');
+  assert.equal(loadStatusLabel({ready: 5, count: 6, failed: 0, decoding: 1, bytes: {received: 531e6, total: 531e6}}), 'Decoding audio · 5/6');
+  assert.equal(trackLoadLabel({received: 45, total: 100, decoding: false}), '45 %');
+  assert.equal(trackLoadLabel({received: 100, total: 100, decoding: false}), '99 %', '100 % only once decoded');
+  assert.equal(trackLoadLabel({received: 100, total: 100, decoding: true}), 'decoding…');
+  assert.equal(trackLoadLabel({received: 10, total: 0, decoding: false}), 'loading…');
+});
+
+test('a streamed file larger than its Content-Length still loads whole', async () => {
+  const stream = streamedResponse(10);
+  const player = new ProjectPlayer(fakeContext(), {fetchAudio: async () => stream.response, progressTimers: fakeTimers()});
+  const ready = loaded(player, 1);
+  player.setTracks([{id: 1, volume: 80, pan: 0, audio: audioOf(10)}]);
+  await flush();
+  stream.send(6); stream.send(6); stream.end();
+  await ready;
+  assert.equal(player.duration, 12);
 });
 
 test('a track plays through its insert, and input monitoring replaces its recording with the live guitar', () => {
@@ -676,6 +751,7 @@ test('Studio follows the role: contributors save their own tracks, editors every
   contributor.project.tracks = contributor.project.tracks.map((t) => ({...t, volume: 80}));
   assert.equal(contributor.dirty, false);
   assert.equal(contributor.hasOwnMix({...contributor.project.tracks[0], sharedMix: {volume: 80}}), true);
+  assert.deepEqual([{creatorId: 10, creatorName: 'Carol Test'}, {creatorId: 20, creatorName: 'Me'}, {creatorId: null}].map((t) => contributor.authorLabel(t)), ['Carol Test', '', '']);
 
   const editor = workspace('editor', {editProject: false, addTracks: true, editAllTracks: true});
   assert.deepEqual([editor.trackEdits().savable.length, editor.trackEdits().ownMix.length, editor.canReorder], [3, 0, true]);
@@ -691,9 +767,12 @@ test('Studio follows the role: contributors save their own tracks, editors every
 
 test('the header says what the role allows', () => {
   const project = (role) => ({name: 'Band', owned: false, owner: {name: 'Ana'}, tracks: [], permissions: {role}});
-  assert.match(describeProject(project('contributor')).meta, /^Contributor: you add tracks and change the ones you added/);
-  assert.match(describeProject(project('editor')).meta, /^Editor:/);
+  assert.equal(describeProject(project('contributor')).meta, 'Shared by Ana');
+  assert.deepEqual(describeProject(project('contributor')).role, {label: 'Contributor', help: 'You add tracks and change the ones you added.'});
+  assert.equal(describeProject(project('editor')).role.label, 'Editor');
+  assert.equal(describeProject({...project('viewer'), owner: undefined}).meta, 'Shared by another user');
+  assert.equal(describeProject({name: 'Mine', owned: true, tracks: []}).role, null);
   assert.equal(describeProject(project('contributor'), {dirty: true}).saveState, 'Unsaved changes');
   assert.equal(describeProject(project('viewer')).saveState, 'Read-only');
-  assert.match(describeProject(project('viewer')).meta, /save your own mix/);
+  assert.match(describeProject(project('viewer')).role.help, /save your own mix/);
 });

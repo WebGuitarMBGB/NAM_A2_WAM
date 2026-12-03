@@ -13,6 +13,7 @@ export class StudioPlayer extends EventTarget {
     for (const type of ['load', 'error']) this.base.addEventListener(type, ({detail}) => this.dispatchEvent(new CustomEvent(type, {detail})));
     // Live routing and preset changes still matter while preview audio plays.
     this.base.addEventListener('statechange', () => this.changed());
+    this.base.addEventListener('progress', () => this.dispatchEvent(new Event('progress')));
     this.previewChanged = () => this.changed();
     this.previewError = ({detail}) => this.dispatchEvent(new CustomEvent('error', {detail: {error: detail}}));
   }
@@ -21,6 +22,9 @@ export class StudioPlayer extends EventTarget {
     this.masterVolume=value;this.output.gain.setTargetAtTime(value,this.context.currentTime,.01);this.changed();
   }
   get channels() { return this.base.channels; }
+  // Saved project files still downloading (a separation preview decodes on its own).
+  get loadProgress() { return this.base.loadProgress; }
+  trackProgress(id) { return this.base.trackProgress(id); }
   get liveId() { return this.base.liveId; }
   get playing() { return this.preview ? Boolean(this.preview.playing || this.preview.waiting || this.preview.starting) : this.base.playing; }
   get waiting() { return Boolean(this.preview?.waiting); }

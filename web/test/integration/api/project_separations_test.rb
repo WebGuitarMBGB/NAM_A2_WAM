@@ -20,11 +20,26 @@ class Api::ProjectSeparationsTest < ActionDispatch::IntegrationTest
     "RIFF" + [68].pack("V") + "WAVEfmt " + [16,3,2,44100,352800,8,32].pack("VvvVVvv") + "data" + [32].pack("V") + [0.1,-0.1,0.2,-0.2,0.3,-0.3,0.4,-0.4].pack("e*")
   end
 
-  def upload(bytes = wav)
-    file = Tempfile.new(["stem", ".wav"])
+  # One Ogg page (CRC left at zero: the server leaves CRCs to the decoders).
+  def ogg_page(packets, granule:, sequence:, flags: 0, serial: 7)
+    lacing = packets.flat_map { |packet| [255] * (packet.bytesize / 255) + [packet.bytesize % 255] }
+    "OggS".b + [0, flags].pack("CC") + [granule].pack("q<") + [serial, sequence, 0].pack("VVV") + [lacing.size].pack("C") + lacing.pack("C*") + packets.join.b
+  end
+
+  # An Ogg Opus stem of the manifest's 4 frames: 4 samples at 48 kHz after a 312-sample pre-skip.
+  def opus(granule: 312 + 4, channels: 2, tags: true, ended: true, after: "".b)
+    head = "OpusHead".b + [1, channels, 312, 44100, 0, 0].pack("CCvVsC")
+    pages = [ogg_page([head], granule: 0, sequence: 0, flags: 2)]
+    pages << ogg_page([tags ? "OpusTags".b + [4].pack("V") + "test" + [0].pack("V") : "OpusNope".b], granule: 0, sequence: 1)
+    pages << ogg_page(["\xF8\xFF\xFE".b], granule:, sequence: 2, flags: ended ? 4 : 0)
+    pages.join + after
+  end
+
+  def upload(bytes = wav, type: "audio/wav")
+    file = Tempfile.new(["stem", type == "audio/ogg" ? ".ogg" : ".wav"])
     file.binmode; file.write(bytes); file.flush
     (@files ||= []) << file
-    Rack::Test::UploadedFile.new(file.path, "audio/wav")
+    Rack::Test::UploadedFile.new(file.path, type)
   end
 
   teardown { @files&.each(&:close!) }
@@ -83,6 +98,38 @@ class Api::ProjectSeparationsTest < ActionDispatch::IntegrationTest
       delete "/api/projects/#{@project.id}/separations/#{@id}"
       assert_response :conflict
     end
+  end
+
+  test "Ogg Opus stems are stored and published as Ogg, beside WAV stems of the same batch" do
+    sign_in_as users(:alice)
+    begin_save
+    roles = manifest["roles"]
+    put "/api/projects/#{@project.id}/separations/#{@id}/parts/#{roles.first}", params: { audio: upload(opus, type: "audio/ogg"), volume: 65, pan: -25 }
+    assert_response :success
+    assert_equal Digest::SHA256.hexdigest(opus), response.parsed_body["sha256"]
+    roles.drop(1).each { |role| part(role); assert_response :success }
+    publish
+    assert_response :success
+    stems = response.parsed_body["tracks"].select { |t| t["separationId"] == @id }
+    assert_equal ["#{roles.first}.ogg", "audio/ogg"], stems.first["audio"].values_at("filename", "contentType")
+    assert_equal "audio/x-wav", stems.second["audio"]["contentType"], "WAV is identified as before"
+    get stems.first["audio"]["url"]
+    assert_response :success
+    assert_equal opus, response.body.b
+  end
+
+  test "an Ogg Opus stem must be one complete stereo stream of exactly the manifest length" do
+    sign_in_as users(:alice)
+    begin_save
+    { "no end-of-stream page" => opus(ended: false), "longer than the manifest" => opus(granule: 312 + 5),
+      "shorter than the manifest" => opus(granule: 312 + 3), "mono" => opus(channels: 1), "no OpusTags" => opus(tags: false),
+      "bytes after the end" => opus(after: "x"), "truncated packet" => opus[0...-1], "not Ogg" => "OggX" + opus[4..] }.each do |problem, bytes|
+      assert_no_difference("ActiveStorage::Blob.count", problem) do
+        put "/api/projects/#{@project.id}/separations/#{@id}/parts/bass", params: { audio: upload(bytes, type: "audio/ogg") }
+        assert_response :unprocessable_content, problem
+      end
+    end
+    assert_equal "Invalid stem audio contract or truncated audio", response.parsed_body["error"]
   end
 
   test "unfinished uploads stay invisible as tracks, can resume idempotently and can be cleaned" do

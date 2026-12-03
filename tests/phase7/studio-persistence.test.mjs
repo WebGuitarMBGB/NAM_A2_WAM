@@ -61,14 +61,57 @@ test('save project publishes RAM instruments even with no ordinary dirty edits, 
   assert.equal(w.dirty,false);await w.save();assert.equal(published,true);assert.equal(w.saving,false);
 });
 
+// An Opus stem Worker stand-in: answers each message like stem-opus-worker.js.
+function opusWorker({supported = true, failOn = null, log = []} = {}) {
+  const worker = {terminated: false, postMessage(data, transfer = []) {
+    log.push({type: data.type, transferred: transfer.length});
+    queueMicrotask(() => worker.onmessage({data: data.type === failOn ? {error: 'encoder broke'}
+      : data.type === 'support' ? {type: 'support', supported}
+        : data.type === 'end' ? {type: 'done', pages: [Uint8Array.of(0x4f, 0x67, 0x67, 0x53)]} : {type: data.type}}));
+  }, terminate() { worker.terminated = true; }};
+  return worker;
+}
+const stemResult = (left, right) => ({engine: {availableFrames: 4, chunks: [0, 1].map(() => ({tracks: [{buffer: {sampleRate: 44100, getChannelData: (i) => (i ? right : left)}}]}))}});
+
+test('stems are encoded as Ogg Opus in a Worker, one chunk at a time, when it supports WebCodecs Opus', async () => {
+  const left = new Float32Array([.2, .3]), right = new Float32Array([-.2, -.3]), log = [], workers = [];
+  const encoder = new StemEncoder(() => { throw Error('no WAV expected'); }, {opusWorkerFactory: () => { const worker = opusWorker({log}); workers.push(worker); return worker; }});
+  const audio = await encoder.encode(stemResult(left, right), 0);
+  assert.equal(audio.type, 'audio/ogg');
+  assert.equal(new TextDecoder().decode(await audio.arrayBuffer()), 'OggS');
+  assert.deepEqual(log.map((entry) => entry.type), ['support', 'start', 'chunk', 'chunk', 'end']);
+  assert.deepEqual(log.filter((entry) => entry.type === 'chunk').map((entry) => entry.transferred), [2, 2], 'copies are transferred');
+  assert.equal(left.length, 2, 'the playback PCM stays attached');
+  assert.ok(workers.every((worker) => worker.terminated), 'support and encoding workers are closed');
+  await encoder.encode(stemResult(left, right), 0);
+  assert.equal(log.filter((entry) => entry.type === 'support').length, 1, 'support is asked once');
+});
+
+test('stems fall back to Float32 WAV without WebCodecs Opus or when Opus encoding fails', async () => {
+  const left = new Float32Array([.2, .3]), right = new Float32Array([-.2, -.3]);
+  const wavWorker = () => { const worker = {postMessage(data) { queueMicrotask(() => worker.onmessage({data: {bytes: wavPacket(data.left, data.right)}})); }, terminate() {}}; return worker; };
+  const unsupported = new StemEncoder(wavWorker, {opusWorkerFactory: () => opusWorker({supported: false})});
+  assert.equal((await unsupported.encode(stemResult(left, right), 0)).type, 'audio/wav');
+  const warnings = [];
+  const failing = new StemEncoder(wavWorker, {opusWorkerFactory: () => opusWorker({failOn: 'chunk'}), warn: (message) => warnings.push(message)});
+  const audio = await failing.encode(stemResult(left, right), 0);
+  assert.equal(audio.type, 'audio/wav');
+  assert.equal((await audio.arrayBuffer()).byteLength, 76);
+  assert.match(warnings[0], /saving WAV instead/u);
+  const noWorker = new StemEncoder(wavWorker, {opusWorkerFactory: () => { throw Error('Worker is not defined'); }});
+  assert.equal((await noWorker.encode(stemResult(left, right), 0)).type, 'audio/wav');
+});
+
 test('separation endpoints use authenticated CSRF requests and multipart only for new audio',async()=>{
   const calls=[],api=new AccountApi({document:{querySelector:()=>({getAttribute:()=> 'token'})},fetchImpl:async(path,options)=>{calls.push({path,options});return{ok:true,status:200,json:async()=>({})};}});
   await api.createSeparation(7,{token:'x'});
   await api.uploadSeparationPart(7,19,'bass',{volume:30},new Blob(['wav'],{type:'audio/wav'}));
   await api.uploadSeparationPart(7,19,'bass',{volume:40},null);
+  await api.uploadSeparationPart(7,19,'drums',{volume:50},new Blob(['OggS'],{type:'audio/ogg'}));
   await api.publishSeparation(7,19);await api.activateSeparation(7,19);await api.discardSeparation(7,19);
   assert.ok(calls[1].options.body instanceof FormData);assert.equal(calls[1].options.body.get('audio').name,'bass.wav');
   assert.equal(calls[2].options.body,'{"volume":40}');
+  const opus=calls[3].options.body.get('audio');assert.equal(opus.name,'drums.ogg');assert.equal(opus.type,'audio/ogg');calls.splice(3,1);
   assert.equal(calls[4].path,'/api/projects/7/separations/active');assert.equal(calls[5].options.method,'DELETE');
   assert.ok(calls.every(call=>call.options.credentials==='same-origin' && call.options.headers['X-CSRF-Token']==='token'));
 });

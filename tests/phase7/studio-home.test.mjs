@@ -49,6 +49,30 @@ test('Studio loads on Home; only a shared-project link opens one, once signed in
   assert.equal(guest.openLinked, false);
 });
 
+test('a project list answered after the account changed does not replace the new account list', async () => {
+  const answers = [];
+  const w = Object.create(ProjectsWorkspace.prototype);
+  const reports = [], renders = [];
+  Object.assign(w, {openLinked: false, account: {signedIn: true},
+    api: {available: true, listProjects: () => new Promise((resolve, reject) => answers.push({resolve, reject})), listPresets: async () => []},
+    report: (message) => reports.push(message), render() { renders.push(this.projects.map((project) => project.name)); }, setProject() {}});
+  w.dispatchEvent = () => true;
+  const previous = w.load(), current = w.load();
+  answers[1].resolve([{id: 26, name: 'zzz'}]);
+  await current;
+  answers[0].resolve([{id: 24, name: 'Owner project'}, {id: 23, name: 'Another'}]);
+  await previous;
+  assert.deepEqual(w.projects.map((project) => project.name), ['zzz']);
+  assert.deepEqual(renders, [['zzz']]);
+
+  const failed = w.load(), next = w.load();
+  answers[3].resolve([{id: 26, name: 'zzz'}]);
+  await next;
+  answers[2].reject(new Error('Sign in to continue.'));
+  await failed;
+  assert.deepEqual(reports, [], 'the previous account error is not reported either');
+});
+
 test('Studio has no breadcrumb, and the canvas holds the project list', async () => {
   const html = await readFile(new URL('../../examples/wam/index.html', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /studio-breadcrumb|studioCrumbHome/);

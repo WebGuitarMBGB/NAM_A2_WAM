@@ -11,6 +11,23 @@ export const AUDIO_ACCEPT = '.mp3,.wav,.m4a,.aif,.aiff,.ogg,.flac,audio/*';
 export const twoDigits = (count) => String(count).padStart(2, '0');
 export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
+// Downloads in progress (ProjectPlayer.loadProgress), for the transport:
+// "Loading audio · 3/6 · 240 / 530 MB", "Decoding audio · 5/6"; '' when done.
+const megabytes = (bytes) => Math.round(bytes / 1e6);
+export function loadStatusLabel(progress) {
+  if (!progress) return '';
+  const {ready, count, decoding, bytes} = progress;
+  const tracks = `${ready}/${count}`;
+  if (decoding && bytes.total && bytes.received >= bytes.total) return `Decoding audio · ${tracks}`;
+  return ['Loading audio', tracks, bytes.total ? `${megabytes(bytes.received)} / ${megabytes(bytes.total)} MB` : ''].filter(Boolean).join(' · ');
+}
+// One track's download (ProjectPlayer.trackProgress), after its file name.
+export function trackLoadLabel(progress) {
+  if (progress?.decoding) return 'decoding…';
+  if (progress?.total) return `${Math.min(99, Math.floor(progress.received / progress.total * 100))} %`;
+  return 'loading…';
+}
+
 export function clampBpm(value) {
   const bpm = Math.round(Number(value));
   return Number.isFinite(bpm) ? Math.min(BPM_RANGE.max, Math.max(BPM_RANGE.min, bpm)) : BPM_RANGE.default;
@@ -39,20 +56,24 @@ export const projectOptionLabel = (project) => `${project.name} · ${plural(proj
 // The user's role in a project: from the server's permissions, or owner /
 // viewer for payloads that predate roles.
 export const projectRole = (project) => project?.permissions?.role ?? (project?.owned ? 'owner' : 'viewer');
-const ROLE_META = {
-  viewer: 'Viewer: you listen and save your own mix. Nobody else hears it.',
-  contributor: 'Contributor: you add tracks and change the ones you added.',
-  editor: 'Editor: you add, change and reorder every track. The owner keeps the name, tempo and sharing.',
+// The role tag of a shared project and its tooltip.
+const ROLE_TAGS = {
+  viewer: {label: 'Viewer', help: 'You listen and save your own mix. Nobody else hears it.'},
+  contributor: {label: 'Contributor', help: 'You add tracks and change the ones you added.'},
+  editor: {label: 'Editor', help: 'You add, change and reorder every track. The owner keeps the name, tempo and sharing.'},
 };
 
 // What the header says about the open project.
 export function describeProject(project, {dirty = false, previewTracks = null} = {}) {
   if (!project) return null;
   const tracks = projectTrackCount(project), role = projectRole(project);
+  const owner = project.owner?.name || 'another user';
   return {
-    kicker: previewTracks ? `Project · ${plural(previewTracks.length, 'track')} · unsaved instruments` : [project.owned ? 'Project' : `Shared by ${project.owner?.name || 'another user'}`, plural(tracks, 'track'),
+    kicker: previewTracks ? `Project · ${plural(previewTracks.length, 'track')} · unsaved instruments` : [project.owned ? 'Project' : `Shared by ${owner}`, plural(tracks, 'track'),
       project.owned && shareSummary(peopleWithAccess(project))].filter(Boolean).join(' · '),
-    meta: previewTracks ? 'Listen and remix the separated instruments here. Save project to keep their audio. The original remains available for a new separation.' : ROLE_META[role] ?? '',
+    meta: previewTracks ? 'Listen and remix the separated instruments here. Save project to keep their audio. The original remains available for a new separation.'
+      : project.owned ? '' : `Shared by ${owner}`,
+    role: project.owned ? null : ROLE_TAGS[role] ?? null,
     saveState: previewTracks ? 'Unsaved instruments' : dirty ? 'Unsaved changes' : role === 'viewer' ? 'Read-only' : 'Saved',
   };
 }

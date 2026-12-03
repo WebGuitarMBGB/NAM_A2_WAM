@@ -7,7 +7,7 @@ import LocalDataImport from '../../examples/wam/account/LocalDataImport.js';
 import PresetsPanel from '../../examples/wam/account/PresetsPanel.js';
 import RackDraftStore from '../../examples/wam/account/RackDraft.js';
 import {displayName, initials} from '../../examples/wam/account/AccountPanel.js';
-import Account from '../../examples/wam/account/Account.js';
+import Account, {accountChangeMessage} from '../../examples/wam/account/Account.js';
 import {FACTORY_PRESETS, FactoryPresetStore, isFactoryPreset} from '../../examples/wam/account/FactoryPresets.js';
 
 const fakeDocument = ({csrf = 'token-1', user = null} = {}) => {
@@ -180,6 +180,54 @@ test('renaming updates the account, tells the other tabs and emits profile, not 
 
   account.setUser({...renamed});
   assert.deepEqual(events, ['profile:Guillaume Besse'], 'same name: no event');
+});
+
+test('a tab shown again or restored from the cache follows the user behind the cookie', async () => {
+  const listeners = (target) => { const map = {}; target.addEventListener = (type, fn) => { map[type] = fn; }; return map; };
+  const document = {visibilityState: 'hidden'}, window = {};
+  const onDocument = listeners(document), onWindow = listeners(window);
+  const owner = {id: 3, email: 'owner@example.com'}, invited = {id: 12, email: 'invited@example.com'};
+  let current = invited, resolveMe;
+  const requests = [];
+  const api = {available: true, initialUser: () => owner,
+    me: () => { requests.push('me'); return new Promise((resolve) => { resolveMe = () => resolve({user: current}); }); }};
+  const account = new Account({api, BroadcastChannelImpl: null, document, window});
+  const changes = [];
+  account.addEventListener('change', (event) => changes.push([event.detail.previous.id, event.detail.user.id, event.detail.remote]));
+
+  onDocument.visibilitychange();
+  assert.deepEqual(requests, [], 'hidden: no request');
+  document.visibilityState = 'visible';
+  onDocument.visibilitychange();
+  onWindow.pageshow({persisted: true});
+  assert.deepEqual(requests, ['me'], 'one request while one is pending');
+  resolveMe();
+  await account.resyncing;
+  assert.deepEqual(changes, [[3, 12, true]], 'reported by the server: remote');
+
+  onWindow.pageshow({persisted: false});
+  assert.deepEqual(requests, ['me'], 'a fresh page load already has the right user');
+  onWindow.pageshow({persisted: true});
+  resolveMe();
+  await account.resyncing;
+  assert.deepEqual(changes, [[3, 12, true]], 'same user: no change');
+
+  const listened = [];
+  new Account({api: {initialUser: () => null}, BroadcastChannelImpl: null,
+    document: {addEventListener: (type) => listened.push(type)}, window: {addEventListener: (type) => listened.push(type)}});
+  assert.deepEqual(listened, [], 'no account API (static distribution): nothing to resync');
+});
+
+test('a tab says when its account changed elsewhere; its own sign-out is not remote', () => {
+  const owner = {id: 3, email: 'owner@example.com'}, invited = {id: 12, email: 'invited@example.com'};
+  assert.equal(accountChangeMessage({previous: owner, user: invited}), 'Now signed in as invited@example.com');
+  assert.equal(accountChangeMessage({previous: null, user: invited}), 'Signed in as invited@example.com');
+  assert.equal(accountChangeMessage({previous: owner, user: null}), 'Signed out');
+  const account = new Account({api: {initialUser: () => owner}, BroadcastChannelImpl: null});
+  const remote = [];
+  account.addEventListener('change', (event) => remote.push(event.detail.remote));
+  account.setUser(null, {announce: true});
+  assert.deepEqual(remote, [false]);
 });
 
 test('the profile request is a PATCH of the two names', async () => {

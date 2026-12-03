@@ -3,6 +3,8 @@
 class RackController < ApplicationController
   # The rack needs AudioWorklet, WASM SIMD and SharedArrayBuffer.
   allow_browser versions: :modern
+  # The page embeds the signed-in user: never restored from the disk cache.
+  before_action :forbid_storage
 
   def show
     # Relative URLs in the page ("./main.js") need the trailing slash. The

@@ -39,14 +39,9 @@ class Api::Projects::SeparationsController < Api::BaseController
         return render json: { role:, sha256: part.sha256 }
       end
     end
-    return render_error("A Float32 stereo WAV file is required") unless file.is_a?(ActionDispatch::Http::UploadedFile)
-    frames = separation.manifest.fetch("frames")
-    header = file.tempfile.read(44)
-    file.tempfile.rewind
-    expected = 44 + frames * 8
-    valid_header = header&.bytesize == 44 && header[0,4] == "RIFF" && header[8,8] == "WAVEfmt " && header[36,4] == "data" &&
-      header[4,4].unpack1("V") == expected - 8 && header[16,4].unpack1("V") == 16 && header[20,16].unpack("vvVVvv") == [3,2,44100,352800,8,32] && header[40,4].unpack1("V") == frames * 8
-    return render_error("Invalid WAV contract or truncated audio") unless valid_header && file.size == expected && file.size <= Separation::MAX_STEM_BYTES
+    return render_error("An Ogg Opus or Float32 stereo WAV file is required") unless file.is_a?(ActionDispatch::Http::UploadedFile)
+    format = file.size <= Separation::MAX_STEM_BYTES && StemAudio.format(file.tempfile, frames: separation.manifest.fetch("frames"))
+    return render_error("Invalid stem audio contract or truncated audio") unless format
     digest = Digest::SHA256.file(file.tempfile.path).hexdigest
     old_blob = nil
     # Serialize quotas per owner (including saves to different projects).
@@ -64,7 +59,9 @@ class Api::Projects::SeparationsController < Api::BaseController
       old_blob = part.audio.blob if part.audio.attached?
       part.assign_attributes(sha256: digest, **part_attributes)
       # Upload bytes before attaching: a storage failure cannot publish metadata.
-      blob = ActiveStorage::Blob.build_after_unfurling(io: file.tempfile, filename: "#{role}.wav", content_type: "audio/wav")
+      # Ogg keeps audio/ogg (StemAudio.stored?), not whatever content sniffing would name it.
+      blob = ActiveStorage::Blob.build_after_unfurling(io: file.tempfile, filename: "#{role}.#{StemAudio::EXTENSIONS.fetch(format)}",
+        content_type: StemAudio::CONTENT_TYPES.fetch(format), identify: format == "wav")
       begin
         blob.save!
         blob.upload_without_unfurling(file.tempfile)
@@ -86,7 +83,7 @@ class Api::Projects::SeparationsController < Api::BaseController
       separation.reload
       unless separation.state == "ready"
         parts = separation.parts.with_attached_audio.index_by(&:role)
-        unless parts.keys.sort == separation.roles.sort && parts.values.all? { |part| part.audio.attached? && part.audio.byte_size == 44 + separation.manifest["frames"] * 8 }
+        unless parts.keys.sort == separation.roles.sort && parts.values.all? { |part| StemAudio.stored?(part.audio, separation.manifest["frames"]) }
           return render_error("Upload every stem before publishing")
         end
         return render_error("The original audio changed; create a new separation", :conflict) unless separation.source_track.audio.checksum == separation.source_checksum

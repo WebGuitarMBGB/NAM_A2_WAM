@@ -2,6 +2,9 @@
 # user can only ever reach their own records (others 404). Writes need the
 # X-CSRF-Token header (Rails forgery protection is on for JSON too).
 class Api::BaseController < ApplicationController
+  # Before authentication, so a 401 is not stored either. Actions that serve
+  # immutable audio set their own Cache-Control afterwards.
+  before_action :forbid_storage
   before_action :require_authentication
 
   rescue_from ActiveRecord::RecordNotFound, with: -> { render json: { error: "Not found" }, status: :not_found }
