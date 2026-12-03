@@ -6,8 +6,6 @@
 
 /* Rack controls above the canvas. */
 .fx-rack-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: var(--tl-space-3); font-size: var(--tl-fs-xs); }
-.fx-rack-status { color: var(--tl-text-muted); font: 500 var(--tl-fs-2xs) var(--tl-font-mono); letter-spacing: .04em; }
-.fx-rack-status.is-clipping { color: var(--tl-danger); text-shadow: 0 0 8px var(--tl-danger); }
 
 /* The canvas: endpoints never scroll, only the lanes between them. */
 .fx-rack { position: sticky; top: calc(var(--tl-topbar-height) + 12px); z-index: 2; display: grid; grid-template-columns: 168px minmax(0, 1fr) 168px;

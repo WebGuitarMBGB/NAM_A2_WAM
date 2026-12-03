@@ -110,7 +110,7 @@ class ProjectsTest < ApplicationSystemTestCase
       find("button[aria-label='Mute Bass 1']").click
       find("input[aria-label='Volume for Bass 1']", visible: :all).execute_script("this.value = 60; this.dispatchEvent(new Event('input'))")
     end
-    assert_selector "#presetKicker", text: /track sound/i
+    assert_selector "#presetSaveButton", text: "Apply to track" # the dock edits the track sound
     find("#presetSelect").find("option", text: "British Edge").select_option
     assert_selector "#presetMeta", text: "From “British Edge"
     find("#presetSaveButton:not([disabled])", text: "Apply to track").click

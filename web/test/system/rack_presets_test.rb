@@ -65,7 +65,7 @@ class RackPresetsTest < ApplicationSystemTestCase
     add_pedal_and_gains
     load_preset "Twin Clean · Clean"
     assert_equal "Twin Clean", find("#presetTitle").text
-    assert_text "Factory · Clean"
+    assert_no_selector "#presetMeta", visible: true # the name alone: no "Factory · Clean" line
     nam = JSON.parse(page.evaluate_async_script(<<~JS))
       const done = arguments[0];
       phase3Debug.rack.getState().then((s) => {
@@ -89,7 +89,7 @@ class RackPresetsTest < ApplicationSystemTestCase
     end
     assert_selector "#presetTitle", exact_text: "My twin"
     assert_equal "effect>nam>cabinet", rack["chain"], "Save keeps the rack as it is"
-    assert_text "My preset · Synced to presets@example.com"
+    assert_selector "#presetRename" # now one of my presets: it can be renamed
   end
 
   test "a new preset can start from the default rack" do

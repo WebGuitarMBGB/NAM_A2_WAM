@@ -261,24 +261,25 @@ export default class PresetsPanel extends EventTarget {
     this.$('presetDelete').hidden=false;
     if(this.externalEditor){
       const editor=this.externalEditor;select.value=editor.selectedPreset;
-      this.$('presetKicker').textContent='Track sound';this.$('presetTitle').textContent=editor.title;
-      // One line: the library preset the sound comes from, and whether it was changed since.
+      this.$('presetMeta').hidden=false;this.$('presetTitle').textContent=editor.title;
+      // Beside the title: the library preset the sound comes from, and whether it was changed since.
       const origin=editor.origin;
       this.$('presetMeta').textContent=editor.busy?'Loading the track sound…':origin?`From “${origin.name}”${editor.originModified?' · modified':''}`:'Own sound';
       const unsaved=this.$('presetUnsaved');unsaved.textContent='Not applied';unsaved.title='Apply to track, then Save project';unsaved.hidden=!editor.modified;this.$('presetRename').hidden=this.$('presetDelete').hidden=true;
       const revert=this.$('presetRevert');revert.hidden=false;revert.disabled=editor.busy||!editor.modified;revert.title='Revert to the sound applied to the track';revert.setAttribute('aria-label',revert.title);
       this.$('presetNew').disabled=true;const save=this.$('presetSaveButton');save.textContent='Apply to track';save.disabled=editor.busy||!editor.modified;save.title='Apply this sound to the track. Use Save project to keep it.';save.removeAttribute('aria-keyshortcuts');save.toggleAttribute('dot',editor.modified);return;
     }
-    this.$('presetSaveButton').textContent='Save Preset';this.$('presetKicker').textContent='Current preset';
+    // A preset needs only its name: the picker already groups My presets and Factory.
+    this.$('presetSaveButton').textContent='Save Preset';this.$('presetMeta').hidden=true;
     this.$('presetUnsaved').textContent='Unsaved changes';this.$('presetUnsaved').title='';
     this.$('presetRevert').title='Reload the preset, discarding unsaved changes';this.$('presetRevert').setAttribute('aria-label','Revert to saved preset');
 
     const active = this.active;
     const mine = active && !active.factory;
     const name = active?.name || 'Untitled rack';
+    // Not shown in the header any more; still carried by the 'change' event.
     const meta = !active ? 'Not saved as a preset' : active.factory ? `Factory · ${active.category}` : `My preset · ${this.scopeText()}`;
     this.$('presetTitle').textContent = name;
-    this.$('presetMeta').textContent = meta;
     this.$('presetUnsaved').hidden = !this.modified;
     this.$('presetRename').hidden = !mine;
     const revert = this.$('presetRevert');

@@ -222,10 +222,9 @@
       <header class="rack-header">
         <div class="rack-heading">
           <div class="preset-heading">
-            <p class="rack-kicker" id="presetKicker">Current preset</p>
-            <div class="preset-title-row"><h2 id="presetTitle">Untitled rack</h2><tl-icon-button id="presetRename" icon="edit" size="sm" variant="ghost" aria-label="Rename preset" title="Rename preset" hidden></tl-icon-button><tl-icon-button id="presetRevert" icon="undo" size="sm" variant="ghost" aria-label="Revert to saved preset" title="Reload the preset, discarding unsaved changes" hidden></tl-icon-button><tl-badge id="presetUnsaved" class="preset-unsaved" variant="eyebrow" tone="warning" dot role="status" hidden>Unsaved changes</tl-badge></div>
-            <p class="preset-meta" id="presetMeta">Not saved as a preset</p>
-            <p class="preset-meta rack-track-meta" id="inspectorTrackMeta" data-workspace="projects"></p>
+            <div class="preset-title-row"><h2 id="presetTitle">Untitled rack</h2><tl-icon-button id="presetRename" icon="edit" size="sm" variant="ghost" aria-label="Rename preset" title="Rename preset" hidden></tl-icon-button><tl-icon-button id="presetRevert" icon="undo" size="sm" variant="ghost" aria-label="Revert to saved preset" title="Reload the preset, discarding unsaved changes" hidden></tl-icon-button><tl-badge id="presetUnsaved" class="preset-unsaved" variant="eyebrow" tone="warning" dot role="status" hidden>Unsaved changes</tl-badge><span class="preset-meta preset-origin" id="presetMeta" hidden></span></div>
+            <!-- The selected track row already shows this summary: kept for the dock placeholder message, never shown here. -->
+            <p class="preset-meta rack-track-meta" id="inspectorTrackMeta" data-workspace="projects" hidden></p>
             <p class="preset-meta rack-track-meta" id="inspectorImportHelp" data-workspace="projects" hidden></p>
           </div>
         </div>

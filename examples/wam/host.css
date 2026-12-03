@@ -180,6 +180,9 @@ body[data-host-nav="collapsed"] .host-nav-toggle tl-icon { transform: rotate(-90
 .rack-header .preset-title-row h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preset-unsaved { flex: none; }
 .preset-unsaved[hidden] { display: none; }
+/* Track sound origin, on the title row: one line, cut with an ellipsis when short of room. */
+.preset-title-row .preset-origin { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-title-row .preset-origin[hidden] { display: none; }
 .preset-meta { margin: 6px 0 0; color: var(--tl-text-muted); font-size: var(--tl-fs-sm); }
 .preset-header-actions { display: flex; align-items: center; gap: var(--tl-space-2); }
 .preset-header-actions[hidden] { display: none; }
@@ -233,12 +236,11 @@ body:is([data-workspace="tone"], [data-track-sound-edit="true"]) .rack-dock-plac
 body[data-workspace="projects"]:not([data-track-sound-edit="true"]) .rack-dock > :not(.rack-dock-placeholder) { display: none; }
 .rack-dock-toggle { flex: none; }
 /* Compact dock header: one slim row (title + origin on the left, controls on the right). */
-.rack-dock > .rack-header { min-height: 0; padding: var(--tl-space-3) 30px; gap: var(--tl-space-3); background: var(--tl-sidebar-bg); } /* same surface as the dock, no darker header tint */
-.rack-dock .rack-kicker { font-size: var(--tl-fs-2xs); }
-.rack-dock .preset-title-row { margin-top: 2px; }
+.rack-dock > .rack-header { min-height: 0; padding: var(--tl-space-2) 30px; gap: var(--tl-space-3); background: var(--tl-sidebar-bg); } /* same surface as the dock, no darker header tint */
+.rack-dock .preset-title-row { margin-top: 0; }
 .rack-dock .rack-header .preset-title-row h2 { font-size: 16px; line-height: 1.25; }
 .rack-dock .preset-meta { margin-top: 1px; font-size: var(--tl-fs-xs); }
-.rack-dock > .rack-canvas { padding-top: var(--tl-space-4); }
+.rack-dock > .rack-canvas { padding-top: var(--tl-space-3); }
 /* Inside the dock's own scroll, a chain must not stick over the header. */
 .rack-dock .fx-rack { position: relative; top: auto; }
 .rack-dock-toggle::part(icon), .rack-dock-toggle tl-icon { transition: transform .15s; }

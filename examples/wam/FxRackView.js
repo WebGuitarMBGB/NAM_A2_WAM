@@ -4,11 +4,11 @@ export class FxRackView {
   constructor(rack,report){
     Object.assign(this,{rack,report});this.root=document.querySelector('.fx-rack');this.root.setAttribute('aria-label','Processing chains');
     const input=this.root.querySelector('[aria-label="Chain A input"]'),output=this.root.querySelector('[aria-label="Chain A output"]'),strip=document.querySelector('#fxChain');
-    const header=el('div','fx-rack-controls');this.toggle=el('tl-segmented');this.toggle.id='toggleChains';this.toggle.setAttribute('aria-label','Chains');this.toggle.setAttribute('aria-controls','fxChainB');this.toggle.append(new Option('1 Chain','1'),new Option('2 Chains','2'));
+    this.toggle=el('tl-segmented');this.toggle.id='toggleChains';this.toggle.setAttribute('aria-label','Chains');this.toggle.setAttribute('aria-controls','fxChainB');this.toggle.append(new Option('1 Chain','1'),new Option('2 Chains','2'));
     // 1 Chain / 2 Chains sits in the preset header; devices and live input in the sidebar.
     const slot=document.getElementById('chainToggleSlot');if(slot)this.toggle.setAttribute('size','sm'); // compact rack dock header
-    (slot||header).append(this.toggle);
-    this.status=el('span','fx-rack-status');header.append(this.status);this.root.before(header);
+    // Without the dock header, the toggle gets its own row above the chains.
+    if(slot)slot.append(this.toggle);else{const header=el('div','fx-rack-controls');header.append(this.toggle);this.root.before(header);}
     this.left=el('div','fx-endpoints');this.right=el('div','fx-endpoints');
     const cell=panel=>{const c=el('div','fx-endpoint-cell');c.append(panel);return c;};this.left.append(cell(input));this.right.append(cell(output));
     this.scroller=el('div','fx-scroll');this.track=el('div','fx-track');this.scroller.append(this.track);this.track.append(strip);
@@ -53,7 +53,7 @@ export class FxRackView {
     this.outputB.querySelector('#chainBOutputReset').onclick=()=>{rack.b.setOutputDb(0);rack.changed();};
     rack.addEventListener('change',()=>this.render());rack.addEventListener('error',event=>report(event.detail.message,true));
     this.resize=new ResizeObserver(()=>this.scheduleLayout());this.resize.observe(this.root);this.scroller.addEventListener('scroll',()=>this.positionLabel());
-    this.render();this.tick();
+    this.render();
   }
   async act(operation){try{await operation();}catch(error){this.report(error.message,true);}}
   renderChainToggle(){
@@ -67,7 +67,6 @@ export class FxRackView {
     this.inputB.style.visibility=r.route?'hidden':'visible';
     this.root.classList.toggle('has-chain-b',r.activeB);
     this.syncMuted();
-    this.status.textContent=`${r.visible?(r.route?'A → B split':'Independent inputs'):'One chain'} · Mix ${r.mixDb} dB`;
     const selector=this.inputB.querySelector('#inputChannelB'),aOptions=document.querySelector('#inputChannel').options;
     const options=[...aOptions].filter(o=>/^\d+$/.test(o.value));
     const signature=options.map(o=>o.value+o.textContent).join('|');
@@ -135,8 +134,4 @@ export class FxRackView {
     this.dialog.showModal();cancel.focus();
   }
   close(){this.aView.close();this.bView?.close();}
-  tick(){
-    if(!document.hidden){const value=this.rack.meter.read();if(value.peak>=1)this.clipUntil=performance.now()+1000;this.status.classList.toggle('is-clipping',performance.now()<(this.clipUntil||0));this.status.title=performance.now()<(this.clipUntil||0)?'Main output clipping':`Main output ${value.db.toFixed(1)} dBFS`;}
-    this.timer=setTimeout(()=>this.tick(),100);
-  }
 }
