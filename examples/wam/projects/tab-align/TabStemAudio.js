@@ -17,6 +17,7 @@ export function inferAudioRole(track) {
   const name = String(track?.name || '').toLowerCase();
   if (/\b(drum|drums|batterie|perc)\b/u.test(name)) return 'drums';
   if (/\b(bass|basse)\b/u.test(name)) return 'bass';
+  if (/\b(vocal|vocals|voice|voix|chant|sing)\b/u.test(name)) return 'vocals';
   if (/\b(mix|original|master|full)\b/u.test(name)) return 'mix';
   return 'other';
 }
@@ -134,11 +135,12 @@ export function discoverStudioAudioSources(workspace, player) {
   const drums = pickByRole('drums');
   const bass = pickByRole('bass');
   const other = pickByRole('guitar') ?? pickByRole('other') ?? pickByRole('piano') ?? null;
+  const vocals = pickByRole('vocals');
   const mix = sources.find((s) => s.origin === 'original' || s.origin === 'legacy' || s.role === 'mix')
     ?? sources[0]
     ?? null;
 
-  return {sources, drums, bass, other, mix};
+  return {sources, drums, bass, other, vocals, mix};
 }
 
 export function clampExcerptRange(startSec, endSec, availableDuration, maxDuration = BEAT_THIS_MAX_DURATION_SEC) {

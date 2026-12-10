@@ -238,6 +238,67 @@ function extractBarHarmonyFeatures(harmonyTracks, barIndex, durationTicks, subst
   };
 }
 
+function isVocalTrack(track) {
+  if (!track || track.staves?.[0]?.isPercussion || track.playbackInfo?.primaryChannel === 9) return false;
+  const name = String(track.name || '').toLowerCase();
+  if (/\b(vocal|vocals|voice|voix|chant|sing|singer|lyric|lyrics|lead\s*vox|vox)\b/u.test(name)) return true;
+  const prog = Number(track.playbackInfo?.program);
+  // GM Choir Aahs (52), Voice Oohs (53), Synth Voice (54), Lead 6 Voice (85)
+  return prog === 52 || prog === 53 || prog === 54 || prog === 85;
+}
+
+function extractBarVocalFeatures(vocalTracks, allTracks, barIndex, durationTicks, substeps) {
+  const onsets = new Array(substeps).fill(0);
+  let activeWeight = 0;
+
+  // 1. Dedicated vocal tracks (notes)
+  for (const track of vocalTracks) {
+    const staff = track?.staves?.[0];
+    const bar = staff?.bars?.[barIndex];
+    if (!bar) continue;
+    for (const voice of bar.voices ?? []) {
+      if (voice.isEmpty) continue;
+      for (const beat of voice.beats ?? []) {
+        if (beat.isRest || !beat.notes?.length) continue;
+        const startTick = Number(beat.playbackStart ?? beat.absolutePlaybackStart ?? 0);
+        const barTick = startTick >= durationTicks ? (startTick % durationTicks) : Math.max(0, startTick);
+        const step = Math.min(substeps - 1, Math.max(0, Math.floor((barTick / durationTicks) * substeps)));
+        const durWeight = Math.max(0.15, Number(beat.playbackDuration || 480) / durationTicks);
+        activeWeight += durWeight;
+        onsets[step] = Math.min(1, onsets[step] + 1);
+      }
+    }
+  }
+
+  // 2. Lyrics attached directly to any track's beats (common when GP has no separate vocal staff)
+  if (activeWeight === 0) {
+    for (const track of allTracks) {
+      const staff = track?.staves?.[0];
+      const bar = staff?.bars?.[barIndex];
+      if (!bar) continue;
+      for (const voice of bar.voices ?? []) {
+        if (voice.isEmpty) continue;
+        for (const beat of voice.beats ?? []) {
+          const hasLyric = Array.isArray(beat.lyrics) && beat.lyrics.some((l) => typeof l === 'string' && l.trim().length > 0);
+          if (!hasLyric) continue;
+          const startTick = Number(beat.playbackStart ?? beat.absolutePlaybackStart ?? 0);
+          const barTick = startTick >= durationTicks ? (startTick % durationTicks) : Math.max(0, startTick);
+          const step = Math.min(substeps - 1, Math.max(0, Math.floor((barTick / durationTicks) * substeps)));
+          const durWeight = Math.max(0.2, Number(beat.playbackDuration || 480) / durationTicks);
+          activeWeight += durWeight;
+          onsets[step] = Math.min(1, onsets[step] + 1);
+        }
+      }
+    }
+  }
+
+  l2Normalize(onsets);
+  return {
+    vocalOnsets: onsets,
+    vocalActivity: Math.min(1, activeWeight),
+  };
+}
+
 export function extractScoreBarFeatures(score, playedBars, {
   bassTrackIndex = null,
   drumsTrackIndex = null,
@@ -247,13 +308,16 @@ export function extractScoreBarFeatures(score, playedBars, {
   const tracks = Array.isArray(score?.tracks) ? score.tracks : [];
   const bassTrack = Number.isInteger(bassTrackIndex) ? tracks.find((t) => t.index === bassTrackIndex) ?? null : null;
   const drumsTrack = Number.isInteger(drumsTrackIndex) ? tracks.find((t) => t.index === drumsTrackIndex) ?? null : null;
+  const vocalTracks = tracks.filter((t) => t.index !== bassTrackIndex && t.index !== drumsTrackIndex && isVocalTrack(t));
+  const vocalIndices = new Set(vocalTracks.map((t) => t.index));
 
-  // Harmony tracks: explicit list, or all melodic non-percussion, non-bass tracks (guitars, keys, etc.).
+  // Harmony tracks: explicit list, or all melodic non-percussion, non-bass, non-vocal tracks (guitars, keys, etc.).
   const harmonyTracks = Array.isArray(harmonyTrackIndices)
     ? tracks.filter((t) => harmonyTrackIndices.includes(t.index))
     : tracks.filter((t) =>
       t.index !== bassTrackIndex
       && t.index !== drumsTrackIndex
+      && !vocalIndices.has(t.index)
       && !t.staves?.[0]?.isPercussion
       && t.playbackInfo?.primaryChannel !== 9);
 
@@ -262,6 +326,7 @@ export function extractScoreBarFeatures(score, playedBars, {
   let bassActiveBars = 0;
   let drumsActiveBars = 0;
   let harmonyActiveBars = 0;
+  let vocalActiveBars = 0;
 
   const bars = playedBars.map((pb) => {
     let cached = barCache.get(pb.barIndex);
@@ -279,12 +344,14 @@ export function extractScoreBarFeatures(score, playedBars, {
           drumActivity: 0,
         };
       const harmony = extractBarHarmonyFeatures(harmonyTracks, pb.barIndex, pb.durationTicks, substeps);
-      cached = {...bass, ...drums, ...harmony};
+      const vocals = extractBarVocalFeatures(vocalTracks, tracks, pb.barIndex, pb.durationTicks, substeps);
+      cached = {...bass, ...drums, ...harmony, ...vocals};
       barCache.set(pb.barIndex, cached);
     }
     if (cached.bassActivity > 0.05) bassActiveBars++;
     if (cached.drumActivity > 0.05) drumsActiveBars++;
     if (cached.harmonyActivity > 0.05) harmonyActiveBars++;
+    if (cached.vocalActivity > 0.05) vocalActiveBars++;
     return {
       playIndex: pb.playIndex,
       barIndex: pb.barIndex,
@@ -305,5 +372,6 @@ export function extractScoreBarFeatures(score, playedBars, {
     hasBass: bassActiveBars > 0,
     hasDrums: drumsActiveBars > 0,
     hasHarmony: harmonyActiveBars > 0,
+    hasVocals: vocalActiveBars >= 3,
   };
 }

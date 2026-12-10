@@ -406,16 +406,38 @@ export function shiftDownbeatsByBeats(beatsSec, downbeatsSec, shift) {
   return shifted;
 }
 
+function computeVocalSegmentFeatures(pcm, startFrame, endFrame, substeps) {
+  const onsets = new Array(substeps).fill(0);
+  const len = Math.max(0, endFrame - startFrame);
+  if (!pcm || len < 32) return {vocalOnsets: onsets, rawEnergy: 0};
+  const stepLen = Math.max(1, Math.floor(len / substeps));
+  let totalSq = 0;
+  for (let s = 0; s < substeps; s++) {
+    const a = startFrame + s * stepLen;
+    const b = s === substeps - 1 ? endFrame : Math.min(endFrame, a + stepLen);
+    let sq = 0;
+    for (let i = a; i < b; i++) {
+      const v = pcm[i];
+      sq += v * v;
+    }
+    totalSq += sq;
+    onsets[s] = b > a ? Math.sqrt(sq / (b - a)) : 0;
+  }
+  l2Normalize(onsets);
+  return {vocalOnsets: onsets, rawEnergy: Math.sqrt(totalSq / len)};
+}
+
 export function extractAudioBarFeatures({
   bassPcm = null,
   drumsPcm = null,
   otherPcm = null,
+  vocalsPcm = null,
   sampleRate,
   downbeatsSec,
   offsetSec = 0,
   substeps = 4,
 }) {
-  const refLen = Math.max(bassPcm?.length ?? 0, drumsPcm?.length ?? 0, otherPcm?.length ?? 0);
+  const refLen = Math.max(bassPcm?.length ?? 0, drumsPcm?.length ?? 0, otherPcm?.length ?? 0, vocalsPcm?.length ?? 0);
   const excerptEndSec = offsetSec + refLen / sampleRate;
   const effectiveDownbeats = backfillLeadingDownbeats(downbeatsSec, {
     bassPcm,
@@ -425,7 +447,7 @@ export function extractAudioBarFeatures({
     offsetSec,
   });
   const intervals = buildAudioBarIntervals(effectiveDownbeats, excerptEndSec);
-  if (!intervals.length) return {bars: [], hasBass: false, hasDrums: false, hasHarmony: false, substeps};
+  if (!intervals.length) return {bars: [], hasBass: false, hasDrums: false, hasHarmony: false, hasVocals: false, substeps};
 
   const rawBars = intervals.map((bar) => {
     const startFrame = Math.max(0, Math.floor((bar.startSec - offsetSec) * sampleRate));
@@ -445,15 +467,19 @@ export function extractAudioBarFeatures({
     const harmony = otherPcm
       ? computeHarmonySegmentFeatures(otherPcm, sampleRate, startFrame, endFrame, substeps)
       : {harmonyChroma: new Array(12).fill(0), harmonyOnsets: new Array(substeps).fill(0), rawEnergy: 0};
-    return {bar, bass, drums, harmony};
+    const vocals = vocalsPcm
+      ? computeVocalSegmentFeatures(vocalsPcm, startFrame, endFrame, substeps)
+      : {vocalOnsets: new Array(substeps).fill(0), rawEnergy: 0};
+    return {bar, bass, drums, harmony, vocals};
   });
 
   const bassRef = percentile(rawBars.map((r) => r.bass.rawEnergy), 0.9);
   const drumsRef = percentile(rawBars.map((r) => r.drums.rawEnergy), 0.9);
   const harmonyRef = percentile(rawBars.map((r) => r.harmony.rawEnergy), 0.9);
+  const vocalsRef = percentile(rawBars.map((r) => r.vocals.rawEnergy), 0.9);
   const medDur = Math.max(0.2, percentile(rawBars.map((r) => r.bar.endSec - r.bar.startSec), 0.5));
 
-  const bars = rawBars.map(({bar, bass, drums, harmony}) => ({
+  const bars = rawBars.map(({bar, bass, drums, harmony, vocals}) => ({
     index: bar.index,
     startSec: bar.startSec,
     endSec: bar.endSec,
@@ -470,6 +496,8 @@ export function extractAudioBarFeatures({
     harmonyChroma: harmony.harmonyChroma,
     harmonyOnsets: harmony.harmonyOnsets,
     harmonyActivity: harmonyRef > 1e-6 ? Math.min(1, harmony.rawEnergy / harmonyRef) : 0,
+    vocalOnsets: vocals.vocalOnsets,
+    vocalActivity: vocalsRef > 1e-6 ? Math.min(1, vocals.rawEnergy / vocalsRef) : 0,
   }));
 
   return {
@@ -478,5 +506,6 @@ export function extractAudioBarFeatures({
     hasBass: bassRef > 1e-6,
     hasDrums: drumsRef > 1e-6,
     hasHarmony: harmonyRef > 1e-6,
+    hasVocals: vocalsRef > 1e-5,
   };
 }

@@ -239,7 +239,10 @@ export function buildGridSyncProposal(wrappedResult, {
   }
 
   // Step 1: apply reversible ×2 / ÷2 interpretation on immutable raw events via TempoProposal.
-  const baseProposal = createTempoProposal(raw, {multiplier, beatsPerBar});
+  // Pass beatsPerBar: null so TempoProposal preserves Beat This!'s neural downbeats instead of
+  // replacing them with a rigid `i % beatsPerBar === 0` counter (which permanently drifts by 1+
+  // beats after any break/fill with a missed beat, and rejects non-3/4 meters like 6/8 or 5/4).
+  const baseProposal = createTempoProposal(raw, {multiplier, beatsPerBar: null});
   const beats = baseProposal.beats;
   let downbeats = baseProposal.downbeats;
 

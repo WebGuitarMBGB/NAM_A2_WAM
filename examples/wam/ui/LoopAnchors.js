@@ -1,7 +1,7 @@
 // Shared loop gestures and A/B markers. The caller supplies its time grid and transport.
 export class LoopAnchors {
-  constructor({surface, root = surface, duration, minimum, step, resize, draw, formatTime, onSeek, onLoop, available = () => true, signal}) {
-    Object.assign(this, {surface, root, duration, minimum, step, resize, draw, formatTime, onSeek, onLoop, available});
+  constructor({surface, root = surface, duration, minimum, step, resize, draw, formatTime, onSeek, onLoop, onPreview, available = () => true, signal}) {
+    Object.assign(this, {surface, root, duration, minimum, step, resize, draw, formatTime, onSeek, onLoop, onPreview, available});
     this.loop = {enabled: false, start: 0, end: 0};
     this.anchors = ['A', 'B'].map(name => {
       const button = document.createElement('button');
@@ -67,7 +67,9 @@ export class LoopAnchors {
     const drag = this.drag;
     if (!drag || event.pointerId !== drag.pointerId || (!drag.moved && Math.abs(event.clientX - drag.x) < 4)) return;
     drag.moved = true;
-    this.render({enabled: true, ...this.rangeAt(event, drag)});
+    const preview = {enabled: true, ...this.rangeAt(event, drag)};
+    this.render(preview, {dragging: true, activeAnchor: drag.anchor || 'both'});
+    this.onPreview?.(preview, true);
   }
 
   pointerUp(event) {
@@ -83,6 +85,7 @@ export class LoopAnchors {
     if (!this.drag) return;
     this.drag = null;
     this.render();
+    this.onPreview?.(this.loop, false);
   }
 
   setLoop(loop) {
@@ -90,7 +93,7 @@ export class LoopAnchors {
     if (!this.drag?.moved) this.render();
   }
 
-  render(loop = this.loop) {
+  render(loop = this.loop, {dragging = false, activeAnchor = null} = {}) {
     const duration = this.duration();
     const scale = duration || 1;
     const {enabled, start, end} = loop;
@@ -104,15 +107,20 @@ export class LoopAnchors {
     style.setProperty('--loop-end', String(fraction(b)));
     classList.toggle('has-loop', hasLoop && duration > 0);
     classList.toggle('loop-off', !enabled);
+    classList.toggle('loop-dragging', Boolean(dragging));
     classList.toggle('short-loop', duration > 0 && (b - a) / scale * this.surface.clientWidth < 44);
     for (const [index, anchor] of this.anchors.entries()) {
       const time = index ? b : a;
+      const name = index ? 'B' : 'A';
+      const formatted = this.formatTime(time);
       anchor.hidden = duration <= 0;
       anchor.style.left = `${fraction(time) * 100}%`;
+      anchor.dataset.timeLabel = formatted;
+      anchor.classList.toggle('is-dragging', Boolean(dragging && (activeAnchor === 'both' || activeAnchor === name)));
       anchor.setAttribute('aria-valuemin', String(index ? Math.min(b, a + gap) : 0));
       anchor.setAttribute('aria-valuemax', String(index ? duration : Math.max(a, b - gap)));
       anchor.setAttribute('aria-valuenow', String(time));
-      anchor.setAttribute('aria-valuetext', this.formatTime(time));
+      anchor.setAttribute('aria-valuetext', formatted);
     }
   }
 }

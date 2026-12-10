@@ -8,9 +8,12 @@ import {
   classifyTrackFamily,
   createDefaultAnchors,
   describeScore,
+  extractScoreSections,
   formatTuning,
+  mergeSectionSyncPoints,
   midiNoteToName,
   tickRangeToAudioLoop,
+  tickRangeToSection,
   toAlphaTabSyncPoints,
   validateAnchors,
 } from '../../examples/wam/projects/tab-align/TabScoreModel.js';
@@ -40,7 +43,15 @@ import {
   extractScoreBarFeatures,
 } from '../../examples/wam/projects/tab-align/TabScoreFeatures.js';
 import {backfillLeadingDownbeats, extractAudioBarFeatures, shiftDownbeatsByBeats} from '../../examples/wam/projects/tab-align/TabAudioFeatures.js';
-import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase, diagnoseAlignmentWarnings, estimateGlobalChromaShift, smoothAnomalousBarTimestamps} from '../../examples/wam/projects/tab-align/TabAlignDtw.js';
+import {
+  alignBarsSubsequenceDtw,
+  alignWithAutoBeatPhase,
+  diagnoseAlignmentWarnings,
+  diagnosePreAlignmentWarnings,
+  estimateGlobalChromaShift,
+  smoothAnomalousBarTimestamps,
+  summarizeReliableSegments,
+} from '../../examples/wam/projects/tab-align/TabAlignDtw.js';
 import * as alphaTab from '../../examples/wam/projects/tab-align/vendor/alphatab/alphaTab.core.min.mjs';
 
 const VENDOR_DIR = new URL('../../examples/wam/projects/tab-align/vendor/alphatab/', import.meta.url);
@@ -984,4 +995,302 @@ test('V2 free-end Subsequence DTW aligns cleanly when audio is longer than score
   assert.equal(res.best.endBar, 10);
   assert.equal(res.syncPoints.length, 10);
   assert.ok(Math.abs(res.syncPoints[0].millisecondOffset - 7320) <= 5);
+});
+
+test('V2 diagnosePreAlignmentWarnings flags duration/BPM mismatches on load and summarizeReliableSegments finds longest green zone', () => {
+  const preClean = diagnosePreAlignmentWarnings({
+    audioDurationSec: 329,
+    scoreDurationSec: 320,
+    audioBpm: 90,
+    scoreBpm: 90,
+    scoreHasBass: true,
+    scoreHasDrums: true,
+    playedBarCount: 120,
+  });
+  assert.equal(preClean.length, 0);
+
+  const preWarn = diagnosePreAlignmentWarnings({
+    audioDurationSec: 329,
+    scoreDurationSec: 210,
+    audioBpm: 90,
+    scoreBpm: 120,
+    scoreHasBass: false,
+    scoreHasDrums: false,
+    playedBarCount: 83,
+  });
+  const codes = new Set(preWarn.map((w) => w.code));
+  assert.ok(codes.has('pre-duration-mismatch'));
+  assert.ok(codes.has('pre-bpm-mismatch'));
+  assert.ok(codes.has('pre-no-rhythm'));
+
+  // 12 good bars followed by 8 bad bars -> bestSegment must be bars 1..12!
+  const barQuality = [];
+  for (let i = 0; i < 20; i++) {
+    barQuality.push({
+      barIndex: i,
+      barOccurence: 0,
+      audioSec: i * 2.5,
+      cost: i < 12 ? 0.18 : 0.72,
+    });
+  }
+  const summary = summarizeReliableSegments(barQuality);
+  assert.ok(summary.bestSegment);
+  assert.equal(summary.bestSegment.startBar, 1);
+  assert.ok(summary.bestSegment.endBar >= 11 && summary.bestSegment.endBar <= 12);
+  assert.ok(summary.bestSegment.barCount >= 11);
+  assert.equal(summary.bars[0].tier, 'good');
+  assert.equal(summary.bars[19].tier, 'bad');
+});
+
+test('V2 vocals activity + Jump-DTW skips an extra repeated blues verse when bass+drums are identical', () => {
+  // 12-bar minor blues harmonic cycle (identical bass + drums across every chorus).
+  const bluesCycle = [11, 11, 11, 11, 4, 4, 11, 11, 7, 6, 11, 11];
+  const makeBluesBar = (idx, pc, hasVocal, startSec = null) => {
+    const chroma = new Array(12).fill(0);
+    chroma[pc] = 1;
+    return {
+      index: idx,
+      playIndex: idx,
+      barIndex: idx,
+      barOccurence: 0,
+      startSec: startSec ?? idx * 2.6,
+      endSec: (startSec ?? idx * 2.6) + 2.6,
+      expectedDurationSec: 2.6,
+      relDuration: 1,
+      timeSignatureNumerator: 4,
+      bassChroma: chroma,
+      bassOnsets: [1, 0, 0.5, 0],
+      bassActivity: 1,
+      drumKick: [1, 0, 0.5, 0],
+      drumSnare: [0, 1, 0, 1],
+      drumHat: [0.5, 0.5, 0.5, 0.5],
+      drumOnsets: [0.5, 0.5, 0.5, 0.5],
+      drumActivity: 1,
+      harmonyChroma: chroma,
+      harmonyOnsets: [1, 0, 0, 0],
+      harmonyActivity: 1,
+      vocalOnsets: hasVocal ? [0.6, 0.7, 0.6, 0.3] : [0, 0, 0, 0],
+      vocalActivity: hasVocal ? 1 : 0,
+    };
+  };
+
+  // Score: 36 bars = Verse 1 (vocals) + Extra Verse 2 (vocals) + Guitar Solo (instrumental)
+  const scoreBars = [
+    ...bluesCycle.map((pc, k) => makeBluesBar(k, pc, true)),
+    ...bluesCycle.map((pc, k) => makeBluesBar(12 + k, pc, true)),
+    ...bluesCycle.map((pc, k) => makeBluesBar(24 + k, pc, false)),
+  ];
+  // Audio: 24 bars = Verse 1 (vocals) + Guitar Solo (instrumental)
+  const audioBars = [
+    ...bluesCycle.map((pc, k) => makeBluesBar(k, pc, true, k * 2.6)),
+    ...bluesCycle.map((pc, k) => makeBluesBar(12 + k, pc, false, (12 + k) * 2.6)),
+  ];
+
+  // Without vocals, identical bass+drums cannot justify paying jumpPenalty.
+  const withoutVocals = alignBarsSubsequenceDtw(audioBars, scoreBars, {
+    useBass: true,
+    useDrums: true,
+    useHarmony: true,
+    useVocals: false,
+    enableJumps: true,
+    preferEarlyStart: true,
+  });
+  assert.equal(withoutVocals.valid, true);
+  assert.equal(withoutVocals.jumps.length, 0);
+
+  // With vocals active, Jump-DTW skips exactly 12 bars (1 repeated verse) and locks onto bar 25 (Solo).
+  const res = alignBarsSubsequenceDtw(audioBars, scoreBars, {
+    useBass: true,
+    useDrums: true,
+    useHarmony: true,
+    useVocals: true,
+    enableJumps: true,
+    preferEarlyStart: true,
+  });
+
+  assert.equal(res.valid, true);
+  assert.equal(res.best.startBar, 1);
+  assert.equal(res.best.endBar, 36);
+  assert.equal(res.jumps.length, 1);
+  assert.equal(res.jumps[0].toBar - res.jumps[0].fromBar - 1, 12);
+  assert.equal(res.syncPoints[12].barIndex, 24);
+});
+
+test('TA3/V2 buildGridSyncProposal preserves neural downbeats across breaks when beatsPerBar is passed (no 1-beat drift)', () => {
+  // Simulate RATM "Killing in the Name" intro break: 2 bars of 4 beats, then a 3-beat break
+  // where Beat This! re-locks downbeats on the true beat 1 afterward.
+  const rawBeats = [
+    0.5, 1.0, 1.5, 2.0, // bar 1 (idx 0..3)
+    2.5, 3.0, 3.5, 4.0, // bar 2 (idx 4..7)
+    4.5, 5.0, 5.5,      // 3-beat break (idx 8..10)
+    6.0, 6.5, 7.0, 7.5, // bar 4 re-locked at 6.0 (idx 11..14)
+    8.0, 8.5, 9.0, 9.5, // bar 5 at 8.0 (idx 15..18)
+  ];
+  const rawDownbeats = [0.5, 2.5, 6.0, 8.0];
+  const wrapped = wrapRawBeatThisResult({beats: rawBeats, downbeats: rawDownbeats, duration: 10.5});
+
+  const proposal = buildGridSyncProposal(wrapped, {beatsPerBar: 4});
+  assert.equal(proposal.valid, true);
+  // Must stay locked on Beat This!'s neural downbeats (6.0, 8.0), NOT drift to beats[12]=6.5, beats[16]=8.5!
+  assert.ok(proposal.downbeatsSec.includes(6.0), `expected 6.0 in ${proposal.downbeatsSec}`);
+  assert.ok(proposal.downbeatsSec.includes(8.0), `expected 8.0 in ${proposal.downbeatsSec}`);
+  assert.ok(!proposal.downbeatsSec.includes(6.5), `unexpected 1-beat drift 6.5 in ${proposal.downbeatsSec}`);
+
+  // Also ensure non-3/4 meters (e.g. 6/8) do not throw in TempoProposal.
+  const proposal68 = buildGridSyncProposal(wrapped, {beatsPerBar: 6});
+  assert.equal(proposal68.valid, true);
+});
+
+test('V2 extractScoreSections extracts GP markers with repeat numbering and section-only DTW locates a solo anywhere in audio', () => {
+  // Score with no markers -> [].
+  assert.deepEqual(extractScoreSections({masterBars: [{start: 0}, {start: 3840}]}), []);
+
+  // Score with markers starting at bar 5 (implicit Début on bars 1..4) and repeated Chorus.
+  const masterBars = Array.from({length: 20}, (_, i) => ({
+    start: i * 3840,
+    calculateDuration: () => 3840,
+    section: i === 4 ? {text: 'Verse'} : i === 8 ? {text: 'Chorus'} : i === 12 ? {marker: 'S', text: 'Guitar Solo'} : null,
+  }));
+  const playedBars = [
+    ...Array.from({length: 12}, (_, i) => ({playIndex: i, barIndex: i, barOccurence: 0, startTick: i * 3840, durationTicks: 3840})),
+    // Repeat Chorus (bars 8..11) before Guitar Solo (bars 12..19)
+    ...Array.from({length: 4}, (_, k) => ({playIndex: 12 + k, barIndex: 8 + k, barOccurence: 1, startTick: (12 + k) * 3840, durationTicks: 3840})),
+    ...Array.from({length: 8}, (_, k) => ({playIndex: 16 + k, barIndex: 12 + k, barOccurence: 0, startTick: (16 + k) * 3840, durationTicks: 3840})),
+  ];
+  const sections = extractScoreSections({masterBars}, playedBars);
+  assert.equal(sections.length, 5);
+  assert.equal(sections[0].label, 'Début');
+  assert.equal(sections[0].startBar, 1);
+  assert.equal(sections[0].endBar, 4);
+  assert.equal(sections[1].label, 'Verse');
+  assert.equal(sections[2].label, 'Chorus');
+  assert.equal(sections[3].label, 'Chorus (2)');
+  assert.equal(sections[4].label, 'S — Guitar Solo');
+  assert.equal(sections[4].startPlayIndex, 16);
+  assert.equal(sections[4].endPlayIndex, 23);
+
+  // Section-scoped DTW (allowAudioSubsequenceStart): locate an 8-bar solo placed at audio bars 34..41
+  // inside a 60-bar song, even though its GP bar numbers are 75..82.
+  const makeBar = (idx, pc, barIndex = idx, startSec = idx * 1.75) => {
+    const chroma = new Array(12).fill(0);
+    chroma[pc] = 1;
+    return {
+      index: idx,
+      playIndex: idx,
+      barIndex,
+      barOccurence: 0,
+      startSec,
+      endSec: startSec + 1.75,
+      expectedDurationSec: 1.75,
+      relDuration: 1,
+      timeSignatureNumerator: 4,
+      bassChroma: chroma,
+      bassOnsets: [1, 0, 0.5, 0],
+      bassActivity: 1,
+      drumKick: [1, 0, 0.5, 0],
+      drumSnare: [0, 1, 0, 1],
+      drumHat: [0.5, 0.5, 0.5, 0.5],
+      drumOnsets: [0.5, 0.5, 0.5, 0.5],
+      drumActivity: 1,
+      harmonyChroma: chroma,
+      harmonyOnsets: [1, 0, 0, 0],
+      harmonyActivity: 1,
+    };
+  };
+  const soloPcs = [3, 6, 8, 10, 1, 5, 8, 11];
+  const audioPcs = Array.from({length: 60}, (_, i) => (i >= 34 && i < 42 ? soloPcs[i - 34] : (i % 2 === 0 ? 4 : 2)));
+  const audioBars = audioPcs.map((pc, i) => makeBar(i, pc, i, i * 1.75));
+  const sectionScoreBars = soloPcs.map((pc, k) => makeBar(k, pc, 74 + k, 0));
+
+  const res = alignBarsSubsequenceDtw(audioBars, sectionScoreBars, {
+    useBass: true,
+    useDrums: true,
+    useHarmony: true,
+    allowAudioSubsequenceStart: true,
+  });
+  assert.equal(res.valid, true);
+  assert.equal(res.best.startBar, 75);
+  assert.equal(res.best.endBar, 82);
+  assert.equal(res.best.startAudioBarIndex, 34);
+  assert.ok(Math.abs(res.syncPoints[0].millisecondOffset - Math.round(34 * 1.75 * 1000)) <= 5);
+
+  // Beat It regression: D-standard GP5 (+1 semitone below Eb studio audio) must still locate the
+  // solo cleanly via fullScoreBars global transposition and NEVER compress into t=0 via (1,2) skips!
+  const transposedAudioBars = audioPcs.map((pc, i) => makeBar(i, (pc + 1) % 12, i, i * 1.75));
+  const fullScoreBars = audioPcs.map((pc, i) => makeBar(i, pc, i, 0));
+  const resTransposed = alignBarsSubsequenceDtw(transposedAudioBars, sectionScoreBars, {
+    useBass: true,
+    useDrums: true,
+    useHarmony: true,
+    allowAudioSubsequenceStart: true,
+    fullScoreBars,
+  });
+  assert.equal(resTransposed.valid, true);
+  assert.equal(resTransposed.detectedSemitoneShift, 1);
+  assert.equal(resTransposed.best.startAudioBarIndex, 34);
+  assert.equal(resTransposed.syncPoints.length, 8);
+
+  // Beat It A/B loop regression: when user draws an A/B loop shorter than the GP section
+  // (e.g. N=8 solo audio bars vs M=16 "Solo+Outro" GP bars), DTW must align 1:1 to the 8 solo bars
+  // instead of compressing all 16 GP bars into 8 audio bars via (1,2) skips!
+  const extendedSectionBars = [
+    ...sectionScoreBars,
+    ...Array.from({length: 8}, (_, k) => makeBar(8 + k, (k % 2 === 0 ? 0 : 7), 82 + k, 0)),
+  ];
+  const shortLoopAudio = soloPcs.map((pc, i) => makeBar(i, pc, i, 138 + i * 1.75));
+  const resShortLoop = alignBarsSubsequenceDtw(shortLoopAudio, extendedSectionBars, {
+    useBass: true,
+    useDrums: true,
+    useHarmony: true,
+    allowAudioSubsequenceStart: true,
+  });
+  assert.equal(resShortLoop.valid, true);
+  assert.equal(resShortLoop.best.startBar, 75);
+  assert.equal(resShortLoop.best.endBar, 82);
+  assert.equal(resShortLoop.syncPoints.length, 8);
+  assert.ok(resShortLoop.best.quality > 0.9);
+});
+
+test('V2 multi-zone mergeSectionSyncPoints preserves earlier/later zones and tickRangeToSection creates custom user zones', () => {
+  const playedBars = Array.from({length: 100}, (_, i) => ({
+    playIndex: i,
+    barIndex: i,
+    barOccurence: 0,
+    startTick: i * 3840,
+    durationTicks: 3840,
+  }));
+
+  // Custom zone from tab selection covering bars 90..95 (0-based 89..94).
+  const custom = tickRangeToSection({startTick: 89 * 3840, endTick: 95 * 3840}, playedBars, 'Solo Van Halen');
+  assert.ok(custom);
+  assert.equal(custom.label, 'Solo Van Halen');
+  assert.equal(custom.startBar, 90);
+  assert.equal(custom.endBar, 95);
+  assert.equal(custom.barCount, 6);
+  assert.equal(custom.custom, true);
+
+  // Existing map has Intro (bars 0..3 -> 7..13s) + badly shifted Solo (bars 89..91 -> 190..194s).
+  const existing = [
+    {barIndex: 0, barPosition: 0, barOccurence: 0, millisecondOffset: 7000},
+    {barIndex: 1, barPosition: 0, barOccurence: 0, millisecondOffset: 9000},
+    {barIndex: 2, barPosition: 0, barOccurence: 0, millisecondOffset: 11000},
+    {barIndex: 89, barPosition: 0, barOccurence: 0, millisecondOffset: 190000},
+    {barIndex: 90, barPosition: 0, barOccurence: 0, millisecondOffset: 192000},
+    {barIndex: 98, barPosition: 0, barOccurence: 0, millisecondOffset: 210000},
+  ];
+  // Re-synced Solo at the true 168..172s timestamp:
+  const soloFixed = [
+    {barIndex: 89, barPosition: 0, barOccurence: 0, millisecondOffset: 168000},
+    {barIndex: 90, barPosition: 0, barOccurence: 0, millisecondOffset: 170000},
+    {barIndex: 91, barPosition: 0, barOccurence: 0, millisecondOffset: 172000},
+  ];
+
+  const merged = mergeSectionSyncPoints(existing, soloFixed, playedBars);
+  // Must keep Intro (0,1,2), replace Solo (89,90,91) at 168..172s, AND keep Outro (98 at 210s)!
+  assert.deepEqual(merged.map((p) => p.barIndex), [0, 1, 2, 89, 90, 91, 98]);
+  assert.equal(merged[3].millisecondOffset, 168000);
+  assert.equal(merged[6].millisecondOffset, 210000);
+  for (let i = 1; i < merged.length; i++) {
+    assert.ok(merged[i].millisecondOffset > merged[i - 1].millisecondOffset);
+  }
 });

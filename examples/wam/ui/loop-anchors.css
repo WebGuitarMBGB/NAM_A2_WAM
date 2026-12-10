@@ -9,3 +9,13 @@
 .loop-off .loop-anchor { background: var(--tl-surface, #171a19); color: var(--tl-accent, #c7f65b); }
 /* Stagger the handles if their tabs would overlap. */
 .short-loop .loop-anchor-b { top: calc(var(--loop-anchor-top, 19px) + 16px); }
+/* Live time pill while dragging, hovering, or keyboard-adjusting A/B markers. */
+.loop-anchor::after { content: attr(data-time-label); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+  padding: 2px 6px; border-radius: 4px; background: var(--tl-bg, #090b0b); border: 1px solid var(--tl-accent, #c7f65b);
+  color: var(--tl-text, #f3f5f1); font: 600 10px/1.2 var(--tl-font-mono, monospace); font-variant-numeric: tabular-nums;
+  white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 80ms ease; z-index: 12;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .55); }
+.loop-anchor-a::after { left: 0; transform: none; }
+.loop-anchor-b::after { left: auto; right: 0; transform: none; }
+.loop-anchor:hover::after, .loop-anchor:focus-visible::after, .loop-anchor.is-dragging::after,
+.loop-dragging .loop-anchor::after { opacity: 1; }

@@ -94,6 +94,7 @@ export class ProjectsWorkspace extends EventTarget {
       onRetry: () => this.retryAudio(),
       onTake: (id, value) => this.recording?.chooseTake(id, value),
       onLoop: (region) => this.setLoop({enabled: true, ...region}),
+      onLoopPreview: (preview, dragging) => this.renderLoopTimes(preview, dragging),
       onSelect: (id) => this.select(id),
       onChange: (id, fields) => this.updateTrack(id, fields),
       onEdit: (id) => this.editTrackDialog(id),
@@ -143,6 +144,24 @@ export class ProjectsWorkspace extends EventTarget {
       this.$(id)?.addEventListener('mousedown', event => event.preventDefault());
     this.$('projectLoop').onclick = () => this.toggleLoop();
     this.$('projectLoopReset').onclick = () => this.player?.duration && this.setLoop({enabled: false, start: 0, end: 0});
+    const zoomInput = this.$('projectTimelineZoom');
+    const zoomValue = this.$('projectTimelineZoomValue');
+    if (zoomInput) {
+      zoomInput.oninput = () => {
+        const scale = Number(zoomInput.value) || 1;
+        if (zoomValue) zoomValue.textContent = `${Number.isInteger(scale) ? scale : scale.toFixed(2).replace(/0$/u, '')}×`;
+        const vp = this.$('projectTrackViewport');
+        const dur = this.player?.duration || 0;
+        const frac = dur > 0 ? Math.max(0, Math.min(1, (this.player?.position || 0) / dur)) : 0;
+        this.timeline.setZoom(scale);
+        if (vp && scale > 1 && dur > 0) {
+          const maxScroll = Math.max(0, vp.scrollWidth - vp.clientWidth);
+          vp.scrollLeft = Math.max(0, Math.min(maxScroll, frac * vp.scrollWidth - vp.clientWidth * 0.5));
+        } else if (vp && scale <= 1) {
+          vp.scrollLeft = 0;
+        }
+      };
+    }
     root.addEventListener?.('keydown',event=>{
       if(!armShortcut(event,{visible:Boolean(this.$('projectTimeline').offsetParent),busy:this.recording?.busy,dialog:Boolean(root.querySelector?.('dialog[open]'))}))return;
       if(this.recording){event.preventDefault();void this.recording.act(()=>this.recording.arm());}
@@ -1259,6 +1278,7 @@ export class ProjectsWorkspace extends EventTarget {
     // Clear the loop: only shown once a loop region exists.
     this.$('projectLoopReset').hidden = !(loop.end > loop.start);
     this.$('projectLoopReset').disabled = !player?.duration || !(loop.end > loop.start);
+    this.renderLoopTimes(loop, false);
     this.timeline.setLoop(loop);
     this.renderMixExport();
     this.renderPosition();
@@ -1296,9 +1316,32 @@ export class ProjectsWorkspace extends EventTarget {
     try { return JSON.parse(this.storage?.getItem(LOOPS_KEY) ?? '[]'); } catch { return []; }
   }
 
+  projectDuration() {
+    const playerDuration = this.player?.duration ?? 0;
+    if (playerDuration > 0) return playerDuration;
+    const tracks = this.project?.tracks ?? [];
+    return Math.max(0, ...tracks.map((track) => (track.audio ? (track.waveform?.duration ?? 0) : 0)));
+  }
+
+  renderLoopTimes(loop, dragging = false) {
+    const el = this.$('projectLoopTimes');
+    if (!el) return;
+    const active = loop && loop.end > loop.start && (loop.enabled || dragging);
+    el.hidden = !active;
+    if (active) {
+      el.textContent = `A ${formatClock(loop.start)} → B ${formatClock(loop.end)}`;
+    }
+  }
+
   renderPosition() {
     const seconds = this.player?.position ?? 0;
     this.$('projectClock').textContent = formatClock(seconds);
+    const durationEl = this.$('projectDuration');
+    if (durationEl) {
+      const duration = this.projectDuration();
+      durationEl.hidden = !(duration > 0);
+      durationEl.textContent = duration > 0 ? `/ ${formatClock(duration)}` : '';
+    }
     this.$('projectBarBeat').textContent = barBeat(seconds, this.project?.bpm ?? BPM_RANGE.default, this.project?.timeSignature);
     this.timeline.setPosition(seconds);
   }

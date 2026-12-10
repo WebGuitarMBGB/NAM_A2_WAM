@@ -179,11 +179,13 @@
             <span class="project-head-sep" aria-hidden="true"></span>
             <div class="project-loop" role="group" aria-label="Loop">
               <button id="projectLoop" class="led-toggle" type="button" aria-pressed="false" disabled><i></i>Loop</button>
+              <span class="project-loop-times" id="projectLoopTimes" aria-label="Loop A/B range" hidden></span>
               <tl-icon-button id="projectLoopReset" size="sm" variant="ghost" icon="close" aria-label="Clear the loop" title="Clear the loop" hidden disabled></tl-icon-button>
             </div>
             <span class="project-head-sep" aria-hidden="true"></span>
             <div class="project-position" role="group" aria-label="Time">
               <strong class="project-clock" id="projectClock" role="timer" aria-label="Position">00:00.00</strong>
+              <span class="project-duration" id="projectDuration" aria-label="Duration" hidden></span>
               <span class="project-bar" id="projectBarBeat" title="Bar.beat">1.1</span>
             </div>
             <span class="project-load-status" id="projectLoadStatus" role="status" hidden></span>
@@ -209,7 +211,7 @@
           <div class="studio-timeline-split" id="studioTimelineSplit">
           <div class="project-track-viewport" id="projectTrackViewport" role="region" aria-label="Tracks and timeline" tabindex="0">
           <div class="project-timeline-body">
-          <div class="project-ruler-row"><div class="project-ruler-head"><tl-button id="projectAddTrack" size="sm" variant="ghost" icon="plus" aria-haspopup="dialog" hidden>Add track</tl-button></div><div class="project-ruler-track"><div class="project-ruler" id="projectRuler" aria-label="Timeline and A/B loop"></div></div></div>
+          <div class="project-ruler-row"><div class="project-ruler-head"><tl-button id="projectAddTrack" size="sm" variant="ghost" icon="plus" aria-haspopup="dialog" hidden>Add track</tl-button><label class="project-zoom" title="Zoom horizontal des pistes audio"><span>Zoom</span><input id="projectTimelineZoom" type="range" min="1" max="8" step="0.25" value="1" aria-label="Horizontal timeline zoom"><output id="projectTimelineZoomValue" for="projectTimelineZoom">1×</output></label></div><div class="project-ruler-track"><div class="project-ruler" id="projectRuler" aria-label="Timeline and A/B loop"></div></div></div>
           <ol class="project-tracks" id="projectTracks"></ol>
           <div class="timeline-overlay" aria-hidden="true"><span></span><div class="timeline-overlay-lane"><i class="timeline-line timeline-line-a"></i><i class="timeline-line timeline-line-b"></i><i class="timeline-line timeline-playhead"></i></div></div>
           </div>

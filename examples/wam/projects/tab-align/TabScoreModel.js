@@ -273,3 +273,168 @@ export function tickRangeToAudioLoop(playbackRange, playedBars, syncPoints, {dur
   if (end - start < 0.05) return null;
   return {start, end};
 }
+
+// Extract named song sections (Guitar Pro masterBar.section markers) in playback order.
+// Returns [] if the score defines no section markers.
+export function extractScoreSections(score, playedBars = []) {
+  const masterBars = Array.isArray(score?.masterBars) ? score.masterBars : [];
+  if (!masterBars.length) return [];
+
+  const formatSectionLabel = (sec) => {
+    if (!sec) return '';
+    const text = String(sec.text ?? '').trim();
+    const marker = String(sec.marker ?? '').trim();
+    if (text && marker && !text.toLowerCase().startsWith(marker.toLowerCase())) {
+      return `${marker} — ${text}`;
+    }
+    return text || marker;
+  };
+
+  // Build playback sequence: prefer playedBars (with repeat occurrences), else linear masterBars.
+  const seq = Array.isArray(playedBars) && playedBars.length
+    ? playedBars
+    : masterBars.map((mb, idx) => ({
+      playIndex: idx,
+      barIndex: idx,
+      barOccurence: 0,
+      startTick: Number(mb?.start ?? idx * 3840),
+      durationTicks: Number(mb?.calculateDuration?.() ?? 3840),
+    }));
+
+  const starts = [];
+  for (let i = 0; i < seq.length; i++) {
+    const mb = masterBars[seq[i].barIndex];
+    const label = formatSectionLabel(mb?.section);
+    if (!label) continue;
+    // Skip duplicate consecutive identical label on the exact same barIndex unless it's a new playIndex.
+    if (starts.length && starts[starts.length - 1].playPos === i) continue;
+    starts.push({playPos: i, rawLabel: label});
+  }
+
+  if (!starts.length) return [];
+
+  // If the first section marker starts after the opening bars, prepend an implicit opening zone.
+  if (starts[0].playPos > 0) {
+    starts.unshift({playPos: 0, rawLabel: 'Début'});
+  }
+
+  const labelCounts = new Map();
+  const sections = [];
+  for (let s = 0; s < starts.length; s++) {
+    const startPos = starts[s].playPos;
+    const endPos = s + 1 < starts.length ? starts[s + 1].playPos - 1 : seq.length - 1;
+    if (endPos < startPos) continue;
+    const first = seq[startPos];
+    const last = seq[endPos];
+    const rawLabel = starts[s].rawLabel;
+    const seen = (labelCounts.get(rawLabel) || 0) + 1;
+    labelCounts.set(rawLabel, seen);
+    const label = seen > 1 ? `${rawLabel} (${seen})` : rawLabel;
+    sections.push({
+      index: sections.length,
+      label,
+      rawLabel,
+      startBar: first.barIndex + 1,
+      endBar: last.barIndex + 1,
+      barCount: endPos - startPos + 1,
+      startPlayIndex: first.playIndex ?? startPos,
+      endPlayIndex: last.playIndex ?? endPos,
+      startBarIndex: first.barIndex,
+      startBarOccurence: first.barOccurence ?? 0,
+      startTick: first.startTick ?? 0,
+      endTick: (last.startTick ?? 0) + (last.durationTicks ?? 3840),
+    });
+  }
+
+  return sections;
+}
+
+// Convert an alphaTab playbackRange ({startTick, endTick}) into a custom section descriptor.
+export function tickRangeToSection(range, playedBars = [], label = '') {
+  if (!range || !Number.isFinite(range.startTick) || !Number.isFinite(range.endTick)) return null;
+  if (range.endTick <= range.startTick || !Array.isArray(playedBars) || !playedBars.length) return null;
+
+  let startPos = -1;
+  let endPos = -1;
+  for (let i = 0; i < playedBars.length; i++) {
+    const pb = playedBars[i];
+    const pbStart = Number(pb.startTick) || 0;
+    const pbEnd = pbStart + (Number(pb.durationTicks) || 3840);
+    if (pbEnd > range.startTick && pbStart < range.endTick) {
+      if (startPos < 0) startPos = i;
+      endPos = i;
+    }
+  }
+  if (startPos < 0 || endPos < startPos) return null;
+  const first = playedBars[startPos];
+  const last = playedBars[endPos];
+  const cleanLabel = String(label || '').trim() || `Zone (m. ${first.barIndex + 1}–${last.barIndex + 1})`;
+  return {
+    label: cleanLabel,
+    rawLabel: cleanLabel,
+    startBar: first.barIndex + 1,
+    endBar: last.barIndex + 1,
+    barCount: endPos - startPos + 1,
+    startPlayIndex: first.playIndex ?? startPos,
+    endPlayIndex: last.playIndex ?? endPos,
+    startBarIndex: first.barIndex,
+    startBarOccurence: first.barOccurence ?? 0,
+    startTick: first.startTick ?? 0,
+    endTick: (last.startTick ?? 0) + (last.durationTicks ?? 3840),
+    custom: true,
+  };
+}
+
+// Merge a newly synced section's FlatSyncPoint[] into an existing alignment map while
+// preserving all non-overlapping zones before and after it and enforcing strict monotonicity
+// in both musical playback order and audio milliseconds.
+export function mergeSectionSyncPoints(existingSyncPoints = [], sectionSyncPoints = [], playedBars = []) {
+  const fresh = Array.isArray(sectionSyncPoints) ? sectionSyncPoints.filter(Boolean) : [];
+  if (!fresh.length) return Array.isArray(existingSyncPoints) ? [...existingSyncPoints] : [];
+  const prev = Array.isArray(existingSyncPoints) ? existingSyncPoints.filter(Boolean) : [];
+  if (!prev.length) return [...fresh];
+
+  const playOrder = new Map();
+  for (let i = 0; i < (playedBars?.length ?? 0); i++) {
+    const pb = playedBars[i];
+    playOrder.set(`${pb.barIndex}:${pb.barOccurence ?? 0}`, pb.playIndex ?? i);
+  }
+  const posKey = (pt) => {
+    const idx = playOrder.get(`${pt.barIndex}:${pt.barOccurence ?? 0}`);
+    const base = idx !== undefined ? idx : (Number(pt.barIndex) || 0);
+    return base + (Number(pt.barPosition) || 0);
+  };
+
+  const freshTagged = fresh.map((pt) => ({pt, pos: posKey(pt), ms: Number(pt.millisecondOffset) || 0}))
+    .sort((a, b) => a.pos - b.pos);
+  const minPos = freshTagged[0].pos;
+  const maxPos = freshTagged[freshTagged.length - 1].pos;
+  const minMs = freshTagged[0].ms;
+  const maxMs = freshTagged[freshTagged.length - 1].ms;
+
+  const before = [];
+  const after = [];
+  for (const pt of prev) {
+    const pos = posKey(pt);
+    const ms = Number(pt.millisecondOffset) || 0;
+    if (pos < minPos - 1e-4 && ms < minMs - 20) {
+      before.push({pt, pos, ms});
+    } else if (pos > maxPos + 1e-4 && ms > maxMs + 20) {
+      after.push({pt, pos, ms});
+    }
+  }
+  before.sort((a, b) => a.pos - b.pos);
+  after.sort((a, b) => a.pos - b.pos);
+
+  const combined = [...before, ...freshTagged, ...after];
+  const merged = [];
+  let lastMs = -1;
+  let lastPos = -Infinity;
+  for (const item of combined) {
+    if (item.pos <= lastPos + 1e-5 || item.ms <= lastMs) continue;
+    lastPos = item.pos;
+    lastMs = item.ms;
+    merged.push(item.pt);
+  }
+  return merged;
+}

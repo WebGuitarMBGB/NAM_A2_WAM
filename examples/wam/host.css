@@ -311,8 +311,16 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 /* Transport | loop | position on the left; master | tempo | click pushed to the right. */
 .project-head-sep { flex: none; width: 1px; height: 20px; margin-inline: 4px; background: var(--tl-border-subtle); }
 .project-position { display: flex; align-items: baseline; gap: 10px; }
-.project-clock, .project-bar { font: 600 var(--tl-fs-md) var(--tl-font-mono); letter-spacing: .05em; font-variant-numeric: tabular-nums; }
+.project-clock, .project-duration, .project-bar { font: 600 var(--tl-fs-md) var(--tl-font-mono); letter-spacing: .05em; font-variant-numeric: tabular-nums; }
 .project-clock { min-width: 84px; color: var(--tl-text); }
+.project-duration { color: var(--tl-text-muted); white-space: nowrap; }
+.project-duration[hidden] { display: none; }
+.project-loop-times { font: 600 var(--tl-fs-xs) var(--tl-font-mono); font-variant-numeric: tabular-nums; color: var(--tl-accent);
+  white-space: nowrap; padding: 2px 6px; border-radius: 4px; background: var(--tl-accent-tint); border: 1px solid var(--tl-accent-border); }
+.project-loop-times[hidden] { display: none; }
+.project-zoom { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--tl-text-muted); font: 500 var(--tl-fs-xs) var(--tl-font-ui); white-space: nowrap; }
+.project-zoom input[type="range"] { width: 72px; accent-color: var(--tl-accent); cursor: pointer; }
+.project-zoom output { min-width: 28px; font: 600 var(--tl-fs-xs) var(--tl-font-mono); font-variant-numeric: tabular-nums; color: var(--tl-text); text-align: right; }
 .project-bar { min-width: 5ch; color: var(--tl-text-muted); } /* same type as the clock, a step quieter */
 /* Saved audio still downloading: why Play waits. */
 .project-load-status { min-width: 0; overflow: hidden; color: var(--tl-text-muted); font-size: var(--tl-fs-sm); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
@@ -336,7 +344,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
   border-bottom: 1px solid var(--tl-border-subtle); }
 /* The header column of the ruler holds Add track, so it stays in reach with the sticky ruler. */
 /* Left padding: the + icon (inside the ghost button's own padding) lines up with the track icons below. */
-.project-ruler-head { display: flex; align-items: center; padding: 0 12px 0 5px; border-right: 1px solid var(--tl-border-subtle); }
+.project-ruler-head { position: sticky; left: 0; z-index: 6; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 5px; background: var(--tl-bg); border-right: 1px solid var(--tl-border-subtle); }
 .project-ruler-track { padding: 0 18px; }
 .project-ruler { position: relative; height: 100%; color: var(--tl-text-muted); font: 500 10px var(--tl-font-mono); cursor: pointer; touch-action: none;
   user-select: none; }
@@ -363,7 +371,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
   background: var(--tl-accent); pointer-events: none; }
 .track-row.drop-before::before { top: -1px; }
 .track-row.drop-after::after { bottom: -1px; }
-.track-label { display: flex; gap: var(--tl-space-3); min-width: 0; padding: 12px 14px 12px 16px; background: var(--tl-surface-1); border-right: 1px solid var(--tl-border-subtle); }
+.track-label { position: sticky; left: 0; z-index: 4; display: flex; gap: var(--tl-space-3); min-width: 0; padding: 12px 14px 12px 16px; background: var(--tl-surface-1); border-right: 1px solid var(--tl-border-subtle); }
 .track-row:hover .track-label { background: var(--tl-surface-2); }
 .track-row.selected .track-label { background: var(--tl-accent-tint-strong); }
 .track-icon { flex: none; display: grid; place-items: center; color: var(--tl-text-2); }
@@ -445,7 +453,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 .track-lane.loading .track-wave { opacity: .45; }
 /* One overlay over the ruler and every track draws the playhead and the A/B lines without a break between
    rows. Same grid and lane inset as the rows; above the sticky ruler, and never in the way of a click. */
-.project-timeline-body { position: relative; }
+.project-timeline-body { position: relative; min-width: 100%; width: calc(var(--timeline-zoom, 1) * 100%); }
 .timeline-overlay { position: absolute; inset: 0; z-index: 7; display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); pointer-events: none; }
 .timeline-overlay-lane { position: relative; margin: 0 18px; }
 .timeline-line { position: absolute; top: 0; bottom: 0; width: 1px; }

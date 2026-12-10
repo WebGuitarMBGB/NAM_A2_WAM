@@ -1,7 +1,16 @@
 // Studio Tablature & Alignment panel (TA1 + TA2 + TA3).
 // Experimental feature gated by ?tabAlign=1.
 import {isTabAlignEnabled, TAB_FILE_ACCEPT, sha256Hex} from './TabAlignFeature.js';
-import {createDefaultAnchors, describeScore, tickRangeToAudioLoop, toAlphaTabSyncPoints} from './TabScoreModel.js';
+import {
+  createDefaultAnchors,
+  describeScore,
+  extractScoreSections,
+  mergeSectionSyncPoints,
+  tickRangeToAudioLoop,
+  tickRangeToSection,
+  tickToAudioSec,
+  toAlphaTabSyncPoints,
+} from './TabScoreModel.js';
 import {TabExternalSync} from './TabExternalSync.js';
 import {
   BEAT_THIS_MAX_DURATION_SEC,
@@ -11,7 +20,7 @@ import {
 } from './TabStemAudio.js';
 import {buildGridSyncProposal, TabBeatThisAdapter, TabGridClickPreview} from './TabBeatGrid.js';
 import {extractPlayedBars, extractScoreBarFeatures} from './TabScoreFeatures.js';
-import {diagnoseAlignmentWarnings} from './TabAlignDtw.js';
+import {diagnoseAlignmentWarnings, diagnosePreAlignmentWarnings, summarizeReliableSegments} from './TabAlignDtw.js';
 import {TabAlignWorkerClient} from './TabAlignWorkerClient.js';
 import {deserializeAlignmentMap, serializeAlignmentMap} from './TabAlignSerialization.js';
 
@@ -110,6 +119,14 @@ export class TabAlignPanel {
     this.zoom = 1.0;
     this.staveProfileKey = 'Tab';
     this.lastRibbonScrollSec = null;
+    this.confidenceBars = [];
+    this.scoreSections = [];
+    this.customSections = [];
+    this.syncedZoneStats = new Map();
+    this.lastTabSelection = null;
+    this.selectedSectionIndex = 0;
+    this._beatDownTick = null;
+    this._pausedScrollRaf = null;
     this.destroyed = false;
 
     // TA3 Beat This! state
@@ -160,8 +177,13 @@ export class TabAlignPanel {
       isVisible: () => this.open && !this.destroyed,
       onTick: (sec) => {
         this.updateClockReadout(sec);
+        this.updateConfidencePlayhead(sec);
+        this.updateActiveSectionHighlight(sec);
         this.gridClick?.onAudioPosition(sec);
         this.syncRibbonScroll(sec);
+        if (!this.player?.playing && this.open && this.score) {
+          this.schedulePausedCursorScroll(sec);
+        }
       },
     });
 
@@ -210,6 +232,14 @@ export class TabAlignPanel {
       title: 'Aligner automatiquement toute la partition avec les pistes audio Studio',
     }, 'Aligner');
     this.quickAlignBtn.onclick = () => void this.runAutoAlign();
+
+    this.alignLoopBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn',
+      id: 'tabAlignLoopBtn',
+      title: 'Aligner uniquement l’extrait délimité par la boucle A/B de Studio',
+    }, 'Aligner A/B');
+    this.alignLoopBtn.onclick = () => void this.runAlignOnStudioLoop();
 
     this.alignToggleBtn = el('button', {
       type: 'button',
@@ -271,6 +301,7 @@ export class TabAlignPanel {
       el('div', {className: 'tab-align-actions'},
         this.loadBtn,
         this.quickAlignBtn,
+        this.alignLoopBtn,
         this.alignToggleBtn,
         this.removeBtn,
         this.layoutBtn,
@@ -332,6 +363,70 @@ export class TabAlignPanel {
     this.alignDrawer = el('section', {className: 'tab-align-drawer', id: 'tabAlignDrawer', hidden: true, ariaLabel: 'Alignement audio et tablature'});
     this.buildAlignmentDrawer();
 
+    // Per-bar alignment confidence minimap (green = reliable, amber = moderate, red = drift/mismatch)
+    this.confidenceLabelEl = el('span', {className: 'tab-align-conf-label'});
+    this.confidencePlayheadEl = el('div', {className: 'tab-align-conf-playhead', hidden: true});
+    this.confidenceTrackEl = el('div', {className: 'tab-align-conf-track', role: 'group', ariaLabel: 'Qualité d’alignement par mesure'});
+    this.confidenceTrackEl.onclick = (ev) => {
+      if (!this.player || !this.confidenceBars.length || ev.target.closest('.tab-align-conf-seg')) return;
+      const rect = this.confidenceTrackEl.getBoundingClientRect();
+      if (!rect.width) return;
+      const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const idx = Math.min(this.confidenceBars.length - 1, Math.floor(frac * this.confidenceBars.length));
+      const bar = this.confidenceBars[idx];
+      if (!bar) return;
+      const barFrac = (frac * this.confidenceBars.length) - idx;
+      const sec = bar.audioSec + barFrac * Math.max(0, bar.endSec - bar.audioSec);
+      this.player.seek(sec);
+      this.sync?.pushCurrentPosition({force: true});
+    };
+    this.loopGreenBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn tab-align-btn-green',
+      id: 'tabAlignLoopGreenBtn',
+      title: 'Placer la boucle A/B Studio sur la plus longue zone fiable (verte)',
+      hidden: true,
+    }, 'Boucle zone verte');
+    this.loopGreenBtn.onclick = () => this.applyBestGreenLoop();
+    this.confidenceStripEl = el('div', {className: 'tab-align-confidence', id: 'tabAlignConfidence', hidden: true},
+      this.confidenceLabelEl,
+      this.confidenceTrackEl,
+      this.loopGreenBtn,
+    );
+
+    // Song sections ("Zones") navigation bar + per-section DTW sync
+    this.sectionSelect = el('select', {id: 'tabAlignSectionSelect', className: 'tab-align-section-select', ariaLabel: 'Aller à une zone de la partition'});
+    this.sectionSelect.onchange = () => {
+      const idx = Number(this.sectionSelect.value);
+      const sec = this.scoreSections[idx];
+      if (sec) this.jumpToSection(sec);
+    };
+    this.sectionPillsEl = el('div', {className: 'tab-align-section-pills', role: 'group', ariaLabel: 'Zones du morceau'});
+    this.addZoneBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn',
+      id: 'tabAlignAddZoneBtn',
+      title: 'Créer une zone personnalisée à partir de votre sélection dans la tablature (glisser-déposer)',
+    }, '+ Zone');
+    this.addZoneBtn.onclick = () => this.createCustomZoneFromSelection();
+    this.syncSectionBtn = el('button', {
+      type: 'button',
+      className: 'tab-align-btn tab-align-btn-section-sync',
+      id: 'tabAlignSyncSectionBtn',
+      title: 'Synchroniser uniquement la zone sélectionnée et la fusionner avec la carte existante',
+    }, 'Sync cette zone');
+    this.syncSectionBtn.onclick = () => {
+      const sec = this.scoreSections[this.selectedSectionIndex] ?? this.scoreSections[0];
+      if (sec) void this.runSyncSection(sec);
+    };
+    this.sectionsBarEl = el('div', {className: 'tab-align-sections', id: 'tabAlignSections', hidden: true},
+      el('span', {className: 'tab-align-sections-label'}, 'Zones'),
+      this.sectionSelect,
+      this.sectionPillsEl,
+      this.addZoneBtn,
+      this.syncSectionBtn,
+    );
+
     this.emptyStateEl = el('div', {className: 'tab-align-empty', id: 'tabAlignEmpty'},
       el('p', {}, 'Chargez un fichier Guitar Pro (.gp, .gp3–.gp8, .gpx) pour afficher la partition et la synchroniser avec le lecteur Studio.'),
       el('p', {className: 'tab-align-hint'}, 'La visibilité des pistes GP est indépendante des commandes Mute/Solo du mixeur Studio.'),
@@ -364,6 +459,8 @@ export class TabAlignPanel {
       this.warningBanner,
       this.toolbarEl,
       this.alignDrawer,
+      this.confidenceStripEl,
+      this.sectionsBarEl,
       this.scoreViewportEl,
       footer,
     );
@@ -540,6 +637,21 @@ export class TabAlignPanel {
     const importJsonBtn = el('button', {type: 'button', className: 'tab-align-btn', id: 'tabAlignImportJsonBtn'}, 'Importer JSON');
     importJsonBtn.onclick = () => this.jsonImportInput.click();
 
+    this.enableJumpsInput = el('input', {
+      type: 'checkbox',
+      id: 'tabAlignEnableJumps',
+      ariaLabel: 'Autoriser les sauts de structure (Jump-DTW)',
+    });
+    this.enableJumpsInput.onchange = () => {
+      if (this.beatGridProposal && this.score && !this.analysisBusy) {
+        void this.runDtwAlignment();
+      }
+    };
+    const jumpsLabel = el('label', {
+      className: 'tab-align-control',
+      title: 'Autorise le DTW à sauter une reprise en trop ou une coupure (radio edit) dans la partition',
+    }, this.enableJumpsInput, el('span', {}, 'Sauts de structure (Jump-DTW)'));
+
     const ta3Section = el('div', {className: 'tab-align-section'},
       this.jsonImportInput,
       el('div', {className: 'tab-align-row'},
@@ -555,6 +667,7 @@ export class TabAlignPanel {
         el('label', {className: 'tab-align-field'}, el('span', {}, 'Fin (s)'), this.rangeEndInput),
         useLoopBtn,
         el('label', {className: 'tab-align-field'}, el('span', {}, 'Mes. GP'), this.startBarInput),
+        jumpsLabel,
         this.installModelBtn,
         this.analyseBtn,
         this.alignDtwBtn,
@@ -687,6 +800,7 @@ export class TabAlignPanel {
     this.analyseBtn.disabled = this.analysisBusy || this.modelStatus === 'missing';
     if (this.alignDtwBtn) this.alignDtwBtn.disabled = this.analysisBusy || this.modelStatus === 'missing';
     if (this.quickAlignBtn) this.quickAlignBtn.disabled = this.analysisBusy;
+    if (this.syncSectionBtn) this.syncSectionBtn.disabled = this.analysisBusy;
     this.cancelAnalyseBtn.hidden = !this.analysisBusy;
     this.beatProgressEl.hidden = !this.analysisBusy;
     if (this.liveProgressStrip) this.liveProgressStrip.hidden = !this.analysisBusy;
@@ -862,13 +976,14 @@ export class TabAlignPanel {
       if (!this.beatGridProposal) return;
     }
 
-    const {sources, other: autoOther} = this.discoveredSources;
+    const {sources, other: autoOther, vocals: autoVocals} = this.discoveredSources;
     const drumsSrc = sources.find((s) => s.id === this.drumsSourceSelect.value) ?? null;
     const bassSrc = sources.find((s) => s.id === this.bassSourceSelect.value) ?? null;
     const otherSrc = autoOther ?? null;
-    if (!drumsSrc && !bassSrc && !otherSrc) {
+    const vocalsSrc = autoVocals ?? null;
+    if (!drumsSrc && !bassSrc && !otherSrc && !vocalsSrc) {
       this.beatStatusEl.classList.add('is-error');
-      this.beatStatusEl.textContent = 'Sélectionnez au moins un stem Batterie, Basse ou Guitare/Other pour l’alignement DTW.';
+      this.beatStatusEl.textContent = 'Sélectionnez au moins un stem Batterie, Basse, Guitare/Other ou Voix pour l’alignement DTW.';
       return;
     }
 
@@ -880,7 +995,7 @@ export class TabAlignPanel {
       drumsTrackIndex: gpDrums?.index ?? null,
     });
     this.lastScoreFeat = scoreFeat;
-    if (!scoreFeat.hasBass && !scoreFeat.hasDrums && !scoreFeat.hasHarmony) {
+    if (!scoreFeat.hasBass && !scoreFeat.hasDrums && !scoreFeat.hasHarmony && !scoreFeat.hasVocals) {
       this.beatStatusEl.classList.add('is-error');
       this.beatStatusEl.textContent = 'La partition ne contient aucune piste exploitable pour le DTW.';
       return;
@@ -890,37 +1005,45 @@ export class TabAlignPanel {
     const bassSlice = bassSrc ? bassSrc.extractMono(rangeStartSec, rangeEndSec) : null;
     const drumsSlice = drumsSrc ? drumsSrc.extractMono(rangeStartSec, rangeEndSec) : null;
     const otherSlice = otherSrc ? otherSrc.extractMono(rangeStartSec, rangeEndSec) : null;
-    const sampleRate = bassSlice?.sampleRate ?? drumsSlice?.sampleRate ?? otherSlice?.sampleRate ?? 44100;
-    const offsetSec = bassSlice?.offsetSec ?? drumsSlice?.offsetSec ?? otherSlice?.offsetSec ?? rangeStartSec;
+    const vocalsSlice = vocalsSrc ? vocalsSrc.extractMono(rangeStartSec, rangeEndSec) : null;
+    const sampleRate = bassSlice?.sampleRate ?? drumsSlice?.sampleRate ?? otherSlice?.sampleRate ?? vocalsSlice?.sampleRate ?? 44100;
+    const offsetSec = bassSlice?.offsetSec ?? drumsSlice?.offsetSec ?? otherSlice?.offsetSec ?? vocalsSlice?.offsetSec ?? rangeStartSec;
 
     const transfer = [];
     const bassPcm = bassSlice ? Float32Array.from(bassSlice.pcm) : null;
     const drumsPcm = drumsSlice ? Float32Array.from(drumsSlice.pcm) : null;
     const otherPcm = otherSlice ? Float32Array.from(otherSlice.pcm) : null;
+    const vocalsPcm = vocalsSlice ? Float32Array.from(vocalsSlice.pcm) : null;
     if (bassPcm) transfer.push(bassPcm.buffer);
     if (drumsPcm) transfer.push(drumsPcm.buffer);
     if (otherPcm) transfer.push(otherPcm.buffer);
+    if (vocalsPcm) transfer.push(vocalsPcm.buffer);
 
     this.analysisBusy = true;
     this.updateBeatThisButtons();
     this.beatStatusEl.classList.remove('is-error');
-    this.beatStatusEl.textContent = 'Alignement DTW (basse + batterie + guitare)…';
+    this.beatStatusEl.textContent = vocalsPcm && scoreFeat.hasVocals
+      ? 'Alignement DTW (basse + batterie + guitare + voix)…'
+      : 'Alignement DTW (basse + batterie + guitare)…';
 
     try {
       const result = await this.dtwWorker.align({
         bassPcm,
         drumsPcm,
         otherPcm,
+        vocalsPcm,
         sampleRate,
         downbeatsSec,
         beatsSec,
         beatsPerBar: this.playedBars?.[0]?.timeSignatureNumerator || 4,
         offsetSec,
         preferEarlyStart: rangeStartSec < 1.0,
+        enableJumps: Boolean(this.enableJumpsInput?.checked),
         scoreBars: scoreFeat.bars,
         scoreHasBass: scoreFeat.hasBass,
         scoreHasDrums: scoreFeat.hasDrums,
         scoreHasHarmony: scoreFeat.hasHarmony,
+        scoreHasVocals: scoreFeat.hasVocals,
         lockedAnchor: this.lockedAnchor,
         globalOffsetSec: (Number(this.offsetInput?.value) || 0) / 1000,
       }, transfer);
@@ -954,8 +1077,10 @@ export class TabAlignPanel {
     this.dtwResult.candidates.forEach((cand, idx) => {
       const occTag = cand.startOccurence > 0 ? ` (rep. ${cand.startOccurence + 1})` : '';
       const pct = Math.round(cand.quality * 100);
+      const firstSec = (cand.syncPoints?.[0]?.millisecondOffset ?? 0) / 1000;
+      const timeTag = firstSec >= 1 ? ` · ${Math.floor(firstSec / 60)}:${String(Math.floor(firstSec % 60)).padStart(2, '0')}` : '';
       this.dtwCandidateSelect.append(
-        el('option', {value: String(idx)}, `#${cand.rank} : mes. ${cand.startBar}${occTag} → ${cand.endBar} (${pct} %)`),
+        el('option', {value: String(idx)}, `#${cand.rank} : mes. ${cand.startBar}${occTag} → ${cand.endBar}${timeTag} (${pct} %)`),
       );
     });
   }
@@ -976,6 +1101,7 @@ export class TabAlignPanel {
       this.dtwResult.usedBass && 'basse',
       this.dtwResult.usedDrums && 'batterie',
       this.dtwResult.usedHarmony && 'guitare/other',
+      this.dtwResult.usedVocals && 'voix',
     ].filter(Boolean).join('+');
     const lockTag = this.lockedAnchor ? ' · verrouillé' : '';
     const phaseShift = this.dtwResult.selectedBeatShift || 0;
@@ -983,15 +1109,22 @@ export class TabAlignPanel {
     const semiShift = this.dtwResult.detectedSemitoneShift || 0;
     const tuneTag = semiShift !== 0 ? ` · accordage ${semiShift > 0 ? '+' : ''}${semiShift} ½-ton` : '';
     const jumpCount = cand.jumps?.length || 0;
-    const jumpTag = jumpCount > 0 ? ` · ${jumpCount} saut${jumpCount > 1 ? 's' : ''}` : '';
+    const jumpDetail = jumpCount > 0
+      ? ` (${cand.jumps.map((jp) => `mes. ${jp.fromBar}→${jp.toBar}`).join(', ')})`
+      : '';
+    const jumpTag = jumpCount > 0 ? ` · ${jumpCount} saut${jumpCount > 1 ? 's' : ''}${jumpDetail}` : '';
     const firstSec = (cand.syncPoints?.[0]?.millisecondOffset ?? 0) / 1000;
     const preIntroTag = firstSec >= 3.0 && cand.startBar > 1
       ? ` · début audio ${Math.floor(firstSec / 60)}:${String(Math.floor(firstSec % 60)).padStart(2, '0')}`
       : '';
     this.dtwSummaryEl.textContent = `DTW (${used}) : mes. ${cand.startBar}–${cand.endBar} · qual. ${pct} %${tuneTag}${phaseTag}${jumpTag}${preIntroTag}${ambig}${lockTag}`;
-    this.statusBadge.textContent = preIntroTag
-      ? `Aligné · mes. ${cand.startBar}–${cand.endBar} (${Math.floor(firstSec / 60)}:${String(Math.floor(firstSec % 60)).padStart(2, '0')})`
-      : `Aligné · mes. ${cand.startBar}–${cand.endBar}`;
+    this.setStatusBadge(
+      preIntroTag
+        ? `Aligné · ${pct} % · mes. ${cand.startBar}–${cand.endBar} (${Math.floor(firstSec / 60)}:${String(Math.floor(firstSec % 60)).padStart(2, '0')})`
+        : `Aligné · ${pct} % · mes. ${cand.startBar}–${cand.endBar}`,
+      cand.quality,
+    );
+    this.renderConfidenceStrip(cand.barQuality || []);
     this.beatStatusEl.classList.remove('is-error');
     const ms = Math.round(this.dtwResult.timing?.totalMs ?? 0);
     this.beatStatusEl.textContent = `Alignement appliqué (${cand.syncPoints.length} points temps/mesures, ${ms} ms).`;
@@ -1030,6 +1163,494 @@ export class TabAlignPanel {
       )),
     );
     this.warningBanner.hidden = false;
+  }
+
+  setStatusBadge(text, quality = null) {
+    if (!this.statusBadge) return;
+    this.statusBadge.textContent = text;
+    this.statusBadge.classList.remove('is-good', 'is-warn', 'is-bad');
+    if (Number.isFinite(quality)) {
+      if (quality >= 0.70) this.statusBadge.classList.add('is-good');
+      else if (quality >= 0.52) this.statusBadge.classList.add('is-warn');
+      else this.statusBadge.classList.add('is-bad');
+    }
+  }
+
+  renderConfidenceStrip(barQuality = []) {
+    if (!this.confidenceStripEl || !this.confidenceTrackEl) return;
+    const summary = summarizeReliableSegments(barQuality);
+    this.bestGreenSegment = summary.bestSegment;
+    this.confidenceBars = summary.bars;
+    if (!summary.bars.length) {
+      this.confidenceStripEl.hidden = true;
+      this.confidenceTrackEl.replaceChildren();
+      if (this.confidencePlayheadEl) this.confidencePlayheadEl.hidden = true;
+      if (this.loopGreenBtn) this.loopGreenBtn.hidden = true;
+      return;
+    }
+
+    const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    const goodPct = Math.round(summary.goodRatio * 100);
+    if (summary.bestSegment) {
+      const seg = summary.bestSegment;
+      this.confidenceLabelEl.textContent = `Zone fiable : mes. ${seg.startBar}–${seg.endBar} (${fmt(seg.startSec)}→${fmt(seg.endSec)}) · ${goodPct} % vert`;
+      this.loopGreenBtn.hidden = false;
+    } else {
+      this.confidenceLabelEl.textContent = `Qualité par mesure · ${goodPct} % vert`;
+      this.loopGreenBtn.hidden = true;
+    }
+
+    this.confidenceTrackEl.replaceChildren(
+      ...summary.bars.map((bar) => {
+        const occTag = bar.barOccurence > 0 ? ` (occ. ${bar.barOccurence + 1})` : '';
+        const btn = el('button', {
+          type: 'button',
+          className: `tab-align-conf-seg is-${bar.tier}`,
+          title: `Mesure ${bar.barNumber}${occTag} · ${fmt(bar.audioSec)} · qualité ${Math.round(bar.quality * 100)} % (cliquer pour aller à cette mesure)`,
+          ariaLabel: `Mesure ${bar.barNumber}, qualité ${Math.round(bar.quality * 100)} pour cent`,
+        });
+        btn.onclick = () => {
+          if (!this.player) return;
+          this.player.seek(bar.audioSec);
+          this.sync?.pushCurrentPosition({force: true});
+        };
+        return btn;
+      }),
+      this.confidencePlayheadEl,
+    );
+    this.confidenceStripEl.hidden = false;
+    this.updateConfidencePlayhead(this.player?.position || 0);
+  }
+
+  updateConfidencePlayhead(sec) {
+    if (!this.confidencePlayheadEl || !this.confidenceBars.length || !Number.isFinite(sec)) return;
+    const bars = this.confidenceBars;
+    const n = bars.length;
+    let pct = 0;
+    if (sec <= bars[0].audioSec) {
+      pct = 0;
+    } else if (sec >= bars[n - 1].endSec) {
+      pct = 100;
+    } else {
+      for (let i = 0; i < n; i++) {
+        const b = bars[i];
+        const nextStart = i + 1 < n ? bars[i + 1].audioSec : b.endSec;
+        if (sec <= nextStart || i === n - 1) {
+          const span = Math.max(0.05, nextStart - b.audioSec);
+          const frac = Math.max(0, Math.min(1, (sec - b.audioSec) / span));
+          pct = ((i + frac) / n) * 100;
+          break;
+        }
+      }
+    }
+    this.confidencePlayheadEl.style.left = `${Math.max(0, Math.min(100, pct)).toFixed(2)}%`;
+    this.confidencePlayheadEl.hidden = false;
+  }
+
+  renderScoreSections() {
+    if (!this.sectionsBarEl || !this.sectionSelect || !this.sectionPillsEl) return;
+    if (!this.score) {
+      this.scoreSections = [];
+      this.sectionsBarEl.hidden = true;
+      this.sectionSelect.replaceChildren();
+      this.sectionPillsEl.replaceChildren();
+      return;
+    }
+    if (!this.playedBars?.length) {
+      try { this.playedBars = extractPlayedBars(this.score, this.alphaTab); } catch { this.playedBars = []; }
+    }
+    const gpSections = extractScoreSections(this.score, this.playedBars);
+    const combined = [...gpSections, ...this.customSections]
+      .sort((a, b) => (a.startPlayIndex - b.startPlayIndex) || (a.endPlayIndex - b.endPlayIndex))
+      .map((sec, idx) => ({...sec, index: idx}));
+    this.scoreSections = combined;
+
+    if (!this.scoreSections.length) {
+      this.sectionSelect.hidden = true;
+      this.syncSectionBtn.hidden = true;
+      this.sectionPillsEl.replaceChildren(
+        el('span', {className: 'tab-align-sections-empty'}, 'Sélectionnez des mesures dans la tablature (glisser-déposer) puis cliquez « + Zone »'),
+      );
+      this.sectionsBarEl.hidden = false;
+      return;
+    }
+
+    this.sectionSelect.hidden = false;
+    this.syncSectionBtn.hidden = false;
+    this.selectedSectionIndex = Math.max(0, Math.min(this.selectedSectionIndex, this.scoreSections.length - 1));
+    this.sectionSelect.replaceChildren(
+      ...this.scoreSections.map((sec) =>
+        el('option', {value: String(sec.index), selected: sec.index === this.selectedSectionIndex},
+          `${sec.label} (m. ${sec.startBar}–${sec.endBar})`),
+      ),
+    );
+    this.sectionPillsEl.replaceChildren(
+      ...this.scoreSections.map((sec) => {
+        const stat = this.syncedZoneStats.get(`${sec.startPlayIndex}:${sec.endPlayIndex}`);
+        const dotClass = stat
+          ? (stat.quality >= 0.65 ? 'is-synced-good' : 'is-synced-warn')
+          : '';
+        const dot = dotClass ? el('i', {className: `tab-align-zone-dot ${dotClass}`, ariaHidden: 'true'}) : null;
+        const removeBtn = sec.custom
+          ? el('span', {
+            className: 'tab-align-zone-del',
+            role: 'button',
+            tabIndex: 0,
+            title: `Supprimer la zone « ${sec.label} »`,
+            ariaLabel: `Supprimer la zone ${sec.label}`,
+          }, '×')
+          : null;
+        if (removeBtn) {
+          removeBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            this.customSections = this.customSections.filter((c) => c !== sec && !(c.label === sec.label && c.startPlayIndex === sec.startPlayIndex && c.endPlayIndex === sec.endPlayIndex));
+            this.renderScoreSections();
+            this.markTabDirty();
+          };
+        }
+        const btn = el('button', {
+          type: 'button',
+          className: `tab-align-section-pill${sec.index === this.selectedSectionIndex ? ' is-active' : ''}${sec.custom ? ' is-custom' : ''}`,
+          dataset: {sectionIndex: String(sec.index)},
+          title: `${sec.label} · mesures ${sec.startBar} à ${sec.endBar} (${sec.barCount} mes.)${stat ? ` · sync ${Math.round(stat.quality * 100)} %` : ''} — cliquer pour y aller`,
+        }, dot, sec.label, removeBtn);
+        btn.onclick = () => this.jumpToSection(sec);
+        return btn;
+      }),
+    );
+    this.sectionsBarEl.hidden = false;
+  }
+
+  createCustomZoneFromSelection() {
+    if (!this.score) return;
+    if (!this.playedBars?.length) {
+      try { this.playedBars = extractPlayedBars(this.score, this.alphaTab); } catch { this.playedBars = []; }
+    }
+    let draft = this.lastTabSelection;
+    if (!draft) {
+      const rangeStr = globalThis.prompt?.('Aucune sélection dans la tablature.\nEntrez les mesures (ex. 90-105) :', '1-8');
+      if (!rangeStr) return;
+      const m = String(rangeStr).trim().match(/^(\d+)\s*[-–:]\s*(\d+)$/u);
+      if (!m) {
+        this.beatStatusEl.classList.add('is-error');
+        this.beatStatusEl.textContent = 'Format attendu : début-fin (ex. 90-105).';
+        return;
+      }
+      const bStart = Math.max(1, Number(m[1]));
+      const bEnd = Math.max(bStart, Number(m[2]));
+      const startIdx = this.playedBars.findIndex((b) => b.barIndex + 1 >= bStart);
+      let endIdx = -1;
+      for (let i = Math.max(0, startIdx); i < this.playedBars.length; i++) {
+        if (this.playedBars[i].barIndex + 1 <= bEnd) endIdx = i;
+      }
+      if (startIdx < 0 || endIdx < startIdx) {
+        this.beatStatusEl.classList.add('is-error');
+        this.beatStatusEl.textContent = `Mesures ${bStart}–${bEnd} introuvables dans cette partition.`;
+        return;
+      }
+      const first = this.playedBars[startIdx];
+      const last = this.playedBars[endIdx];
+      draft = {
+        startBar: first.barIndex + 1,
+        endBar: last.barIndex + 1,
+        barCount: endIdx - startIdx + 1,
+        startPlayIndex: first.playIndex ?? startIdx,
+        endPlayIndex: last.playIndex ?? endIdx,
+        startBarIndex: first.barIndex,
+        startBarOccurence: first.barOccurence ?? 0,
+        startTick: first.startTick ?? 0,
+        endTick: (last.startTick ?? 0) + (last.durationTicks ?? 3840),
+        custom: true,
+      };
+    }
+
+    const defaultName = `Zone (m. ${draft.startBar}–${draft.endBar})`;
+    const chosenName = globalThis.prompt?.(`Nom de la zone (mesures ${draft.startBar}–${draft.endBar}) :`, defaultName);
+    if (chosenName === null) return;
+    const label = String(chosenName).trim() || defaultName;
+    const zone = {...draft, label, rawLabel: label, custom: true};
+    this.customSections.push(zone);
+    this.lastTabSelection = null;
+    if (this.addZoneBtn) this.addZoneBtn.textContent = '+ Zone';
+    this.renderScoreSections();
+    const addedIdx = this.scoreSections.findIndex((s) => s.custom && s.label === label && s.startPlayIndex === zone.startPlayIndex);
+    if (addedIdx >= 0) this.setSelectedSectionUI(addedIdx);
+    this.beatStatusEl.classList.remove('is-error');
+    this.beatStatusEl.textContent = `Zone « ${label} » créée (mes. ${zone.startBar}–${zone.endBar}). Posez éventuellement A/B puis cliquez sur « Sync cette zone ».`;
+    this.markTabDirty();
+  }
+
+  getActiveSyncPointsForMapping() {
+    if (this.activeSyncPoints?.length) return this.activeSyncPoints;
+    if (typeof this.score?.exportFlatSyncPoints === 'function') {
+      try { return this.score.exportFlatSyncPoints() || []; } catch { return []; }
+    }
+    return [];
+  }
+
+  setSelectedSectionUI(index) {
+    this.selectedSectionIndex = index;
+    if (this.sectionSelect) this.sectionSelect.value = String(index);
+    if (this.sectionPillsEl) {
+      for (const pill of this.sectionPillsEl.children) {
+        pill.classList.toggle('is-active', Number(pill.dataset.sectionIndex) === index);
+      }
+    }
+  }
+
+  jumpToSection(sec) {
+    if (!sec || !this.player || !this.score) return;
+    this.setSelectedSectionUI(sec.index);
+    if (!this.playedBars?.length) {
+      try { this.playedBars = extractPlayedBars(this.score, this.alphaTab); } catch {}
+    }
+    const syncPoints = this.getActiveSyncPointsForMapping();
+    let audioSec = null;
+    if (syncPoints.length) {
+      audioSec = tickToAudioSec(sec.startTick, this.playedBars, syncPoints, {
+        fallbackBpm: this.scoreInfo?.tempo || 120,
+      });
+    } else if (this.playedBars?.length) {
+      // Before alignment, sum expected GP bar durations (respecting tempo changes & repeats)
+      // so the jump lands on the exact bar in alphaTab and the corresponding estimated audio time.
+      let sum = 0;
+      const limit = Math.min(sec.startPlayIndex ?? 0, this.playedBars.length);
+      for (let i = 0; i < limit; i++) sum += Number(this.playedBars[i].expectedDurationSec) || 0;
+      audioSec = sum;
+    } else {
+      audioSec = tickToAudioSec(sec.startTick, [], [], {fallbackBpm: this.scoreInfo?.tempo || 120});
+    }
+    if (audioSec === null) return;
+    const clamped = Math.max(0, Math.min(this.player.duration || Infinity, audioSec));
+    this.player.seek(clamped);
+    this.sync?.pushCurrentPosition({force: true});
+    this.updateClockReadout(clamped);
+    this.updateConfidencePlayhead(clamped);
+    this._pendingPausedScroll = true;
+    this.schedulePausedCursorScroll(clamped);
+  }
+
+  updateActiveSectionHighlight(sec) {
+    if (!this.scoreSections.length || !Number.isFinite(sec)) return;
+    const syncPoints = this.getActiveSyncPointsForMapping();
+    if (!syncPoints.length) return;
+    const fallbackBpm = this.scoreInfo?.tempo || 120;
+    let activeIdx = -1;
+    for (const s of this.scoreSections) {
+      const tStart = tickToAudioSec(s.startTick, this.playedBars, syncPoints, {fallbackBpm});
+      const tEnd = tickToAudioSec(s.endTick, this.playedBars, syncPoints, {fallbackBpm});
+      if (tStart !== null && tEnd !== null && sec >= tStart - 0.15 && sec < tEnd) {
+        activeIdx = s.index;
+        break;
+      }
+    }
+    if (activeIdx >= 0 && activeIdx !== this.selectedSectionIndex) {
+      this.setSelectedSectionUI(activeIdx);
+    }
+  }
+
+  async runSyncSection(sec) {
+    if (!sec || this.analysisBusy) return;
+    if (!this.score || !this.api) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = 'Chargez d’abord une tablature Guitar Pro.';
+      return;
+    }
+    this.setSelectedSectionUI(sec.index);
+    this.refreshAudioSources();
+    if (this.modelStatus === 'unknown') await this.checkBeatThisModelStatus();
+    if (this.modelStatus === 'missing') {
+      this.setAlignmentDrawerOpen(true);
+      this.beatStatusEl.textContent = 'Téléchargement du modèle Beat This!…';
+      await this.installBeatThisModel();
+      if (this.modelStatus !== 'installed') return;
+    }
+
+    // If user explicitly enabled a Studio A/B loop, search inside A/B; otherwise search the whole song!
+    const loop = this.player?.loop;
+    const useLoop = Boolean(loop?.enabled && loop.end > loop.start + 1);
+    const needNewGrid = !this.beatGridProposal
+      || (useLoop && (Math.abs((this.beatGridProposal.rangeStartSec ?? 0) - loop.start) > 0.5
+        || Math.abs((this.beatGridProposal.rangeEndSec ?? 0) - loop.end) > 0.5));
+    if (needNewGrid) {
+      if (useLoop) {
+        this.applyLoopToRange();
+      } else if (this.rangeScopeSelect) {
+        this.rangeScopeSelect.value = 'full';
+        this.rangeStartInput.disabled = true;
+        this.rangeEndInput.disabled = true;
+      }
+      await this.runBeatThisAnalysis();
+      if (!this.beatGridProposal) return;
+    }
+
+    const {sources, other: autoOther, vocals: autoVocals} = this.discoveredSources;
+    const drumsSrc = sources.find((s) => s.id === this.drumsSourceSelect.value) ?? null;
+    const bassSrc = sources.find((s) => s.id === this.bassSourceSelect.value) ?? null;
+    const otherSrc = autoOther ?? null;
+    const vocalsSrc = autoVocals ?? null;
+    if (!drumsSrc && !bassSrc && !otherSrc && !vocalsSrc) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = 'Aucune piste audio exploitable pour synchroniser cette zone.';
+      return;
+    }
+
+    const gpBass = this.scoreInfo?.tracks?.find((t) => t.family === 'bass') ?? null;
+    const gpDrums = this.scoreInfo?.tracks?.find((t) => t.family === 'drums') ?? null;
+    this.playedBars = extractPlayedBars(this.score, this.alphaTab);
+    const fullScoreFeat = extractScoreBarFeatures(this.score, this.playedBars, {
+      bassTrackIndex: gpBass?.index ?? null,
+      drumsTrackIndex: gpDrums?.index ?? null,
+    });
+    const sectionBars = fullScoreFeat.bars.slice(sec.startPlayIndex, sec.endPlayIndex + 1);
+    if (sectionBars.length < 2) {
+      this.beatStatusEl.classList.add('is-error');
+      this.beatStatusEl.textContent = `La zone « ${sec.label} » est trop courte (${sectionBars.length} mesure) pour une synchronisation isolée.`;
+      return;
+    }
+
+    const {rangeStartSec, rangeEndSec, downbeatsSec, beatsSec} = this.beatGridProposal;
+    const bassSlice = bassSrc ? bassSrc.extractMono(rangeStartSec, rangeEndSec) : null;
+    const drumsSlice = drumsSrc ? drumsSrc.extractMono(rangeStartSec, rangeEndSec) : null;
+    const otherSlice = otherSrc ? otherSrc.extractMono(rangeStartSec, rangeEndSec) : null;
+    const vocalsSlice = vocalsSrc ? vocalsSrc.extractMono(rangeStartSec, rangeEndSec) : null;
+    const sampleRate = bassSlice?.sampleRate ?? drumsSlice?.sampleRate ?? otherSlice?.sampleRate ?? vocalsSlice?.sampleRate ?? 44100;
+    const offsetSec = bassSlice?.offsetSec ?? drumsSlice?.offsetSec ?? otherSlice?.offsetSec ?? vocalsSlice?.offsetSec ?? rangeStartSec;
+
+    const transfer = [];
+    const bassPcm = bassSlice ? Float32Array.from(bassSlice.pcm) : null;
+    const drumsPcm = drumsSlice ? Float32Array.from(drumsSlice.pcm) : null;
+    const otherPcm = otherSlice ? Float32Array.from(otherSlice.pcm) : null;
+    const vocalsPcm = vocalsSlice ? Float32Array.from(vocalsSlice.pcm) : null;
+    if (bassPcm) transfer.push(bassPcm.buffer);
+    if (drumsPcm) transfer.push(drumsPcm.buffer);
+    if (otherPcm) transfer.push(otherPcm.buffer);
+    if (vocalsPcm) transfer.push(vocalsPcm.buffer);
+
+    this.analysisBusy = true;
+    this.updateBeatThisButtons();
+    this.beatStatusEl.classList.remove('is-error');
+    const searchMsg = `Recherche et synchronisation de la zone « ${sec.label} » (mes. ${sec.startBar}–${sec.endBar})…`;
+    this.beatStatusEl.textContent = searchMsg;
+    if (this.liveProgressText) this.liveProgressText.textContent = searchMsg;
+
+    try {
+      const result = await this.dtwWorker.align({
+        bassPcm,
+        drumsPcm,
+        otherPcm,
+        vocalsPcm,
+        sampleRate,
+        downbeatsSec,
+        beatsSec,
+        beatsPerBar: sectionBars[0]?.timeSignatureNumerator || 4,
+        offsetSec,
+        preferEarlyStart: false,
+        allowAudioSubsequenceStart: true,
+        fullScoreBars: fullScoreFeat.bars,
+        enableJumps: false,
+        scoreBars: sectionBars,
+        scoreHasBass: fullScoreFeat.hasBass,
+        scoreHasDrums: fullScoreFeat.hasDrums,
+        scoreHasHarmony: fullScoreFeat.hasHarmony,
+        scoreHasVocals: fullScoreFeat.hasVocals,
+        lockedAnchor: null,
+        globalOffsetSec: (Number(this.offsetInput?.value) || 0) / 1000,
+      }, transfer);
+
+      if (!result?.valid) {
+        throw new Error(result?.error || `Impossible de localiser la zone « ${sec.label} » dans l’audio.`);
+      }
+      const prevSyncPoints = this.syncApplied && this.activeSyncPoints?.length ? [...this.activeSyncPoints] : [];
+      this.dtwResult = result;
+      this.renderDtwCandidates();
+      this.applyDtwCandidate(0);
+
+      // Multi-zone merge: preserve already-synced zones outside this section's range!
+      const cand = result.candidates?.[0];
+      const pts = cand?.syncPoints ?? [];
+      const mergedSyncPoints = prevSyncPoints.length
+        ? mergeSectionSyncPoints(prevSyncPoints, pts, this.playedBars)
+        : pts;
+      const mergedCount = mergedSyncPoints.length > pts.length;
+      if (mergedCount) {
+        this.sync.applySyncPoints(this.score, mergedSyncPoints);
+        this.activeSyncPoints = mergedSyncPoints;
+      }
+      this.syncedZoneStats.set(`${sec.startPlayIndex}:${sec.endPlayIndex}`, {quality: cand?.quality ?? 0});
+      this.renderScoreSections();
+
+      // Loop & seek directly onto the matched section so the user can immediately listen & verify!
+      if (pts.length >= 2 && this.player) {
+        const startSec = Math.max(0, (pts[0].millisecondOffset ?? 0) / 1000);
+        const lastBarDur = (pts[pts.length - 1].millisecondOffset - pts[Math.max(0, pts.length - 2)].millisecondOffset) / 1000;
+        const endSec = Math.min(this.player.duration || Infinity, (pts[pts.length - 1].millisecondOffset ?? 0) / 1000 + Math.max(0.5, lastBarDur));
+        if (endSec > startSec + 0.5) {
+          if (typeof this.workspace?.setLoop === 'function') {
+            this.workspace.setLoop({enabled: true, start: startSec, end: endSec});
+          } else if (typeof this.player.setLoop === 'function') {
+            this.player.setLoop({enabled: true, start: startSec, end: endSec});
+          }
+        }
+        this.player.seek(startSec);
+        this.sync?.pushCurrentPosition({force: true});
+        this.schedulePausedCursorScroll(startSec);
+        const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+        const pct = Math.round((cand.quality || 0) * 100);
+        const mergeNote = mergedCount ? ' (fusionnée)' : '';
+        this.setStatusBadge(`Zone « ${sec.label} » · ${pct} % (${fmt(startSec)}→${fmt(endSec)})`, cand.quality);
+        this.beatStatusEl.textContent = `Zone « ${sec.label} » synchronisée${mergeNote} (mes. ${sec.startBar}–${sec.endBar} → ${fmt(startSec)}–${fmt(endSec)}, qual. ${pct} %).`;
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        this.beatStatusEl.textContent = 'Synchronisation de zone annulée.';
+      } else {
+        this.beatStatusEl.classList.add('is-error');
+        this.beatStatusEl.textContent = `Erreur sync zone : ${error?.message || error}`;
+      }
+    } finally {
+      this.analysisBusy = false;
+      this.updateBeatThisButtons();
+    }
+  }
+
+  applyBestGreenLoop() {
+    const seg = this.bestGreenSegment;
+    if (!seg || !this.player) return;
+    const start = Math.max(0, seg.startSec);
+    const end = Math.max(start + 0.5, seg.endSec);
+    if (typeof this.workspace?.setLoop === 'function') {
+      this.workspace.setLoop({enabled: true, start, end});
+    } else if (typeof this.player?.setLoop === 'function') {
+      this.player.setLoop({enabled: true, start, end});
+    }
+    this.player.seek(start);
+    this.sync?.pushCurrentPosition({force: true});
+    const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    this.beatStatusEl.classList.remove('is-error');
+    this.beatStatusEl.textContent = `Boucle A/B calée sur la zone fiable (mes. ${seg.startBar}–${seg.endBar}, ${fmt(start)} → ${fmt(end)}).`;
+  }
+
+  async runAlignOnStudioLoop() {
+    const loop = this.player?.loop;
+    if (!loop || !(loop.end > loop.start + 1.0)) {
+      this.renderAlignmentWarnings([{
+        code: 'no-ab-loop',
+        severity: 'info',
+        message: 'Tracez d’abord une boucle A/B sur la règle temporelle de Studio (en haut des pistes audio) pour délimiter la section à aligner, puis cliquez sur « Aligner A/B ».',
+      }]);
+      return;
+    }
+    if (!this.score) {
+      this.showError('Chargez d’abord un fichier Guitar Pro avant d’aligner.');
+      return;
+    }
+    this.rangeScopeSelect.value = 'custom';
+    this.rangeStartInput.disabled = false;
+    this.rangeEndInput.disabled = false;
+    this.rangeStartInput.value = String(Number(loop.start.toFixed(2)));
+    this.rangeEndInput.value = String(Number(loop.end.toFixed(2)));
+    await this.runAutoAlign();
   }
 
   exportAlignmentJson() {
@@ -1366,7 +1987,13 @@ export class TabAlignPanel {
     if (this.emptyStateEl) this.emptyStateEl.hidden = false;
     if (this.removeBtn) this.removeBtn.hidden = true;
     if (this.titleEl) { this.titleEl.textContent = 'Tablature Guitar Pro'; this.titleEl.title = ''; }
-    if (this.statusBadge) this.statusBadge.textContent = 'Aucune partition';
+    this.setStatusBadge('Aucune partition', null);
+    this.customSections = [];
+    this.syncedZoneStats.clear();
+    this.lastTabSelection = null;
+    if (this.addZoneBtn) this.addZoneBtn.textContent = '+ Zone';
+    this.renderConfidenceStrip([]);
+    this.renderScoreSections();
     if (this.beatReadoutEl) this.beatReadoutEl.textContent = 'Position : —';
     this.showError('');
     this.renderAlignmentWarnings([]);
@@ -1584,7 +2211,7 @@ export class TabAlignPanel {
       : alphaTab.LayoutMode.Page;
     settings.player.playerMode = alphaTab.PlayerMode.EnabledExternalMedia;
     settings.player.enableCursor = true;
-    settings.player.enableSeekToClick = true;
+    settings.player.enableUserInteraction = true;
     settings.player.enablePlaybackRangeSelection = true;
     settings.player.enableElementHighlighting = true;
     settings.player.scrollElement = this.scoreViewportEl;
@@ -1600,12 +2227,20 @@ export class TabAlignPanel {
       this.sync?.attachApi(api);
       this.sync?.setScoreReady(Boolean(this.score));
     });
+    api.beatMouseDown?.on((beat) => {
+      this._beatDownTick = Number.isFinite(beat?.absolutePlaybackStart) ? beat.absolutePlaybackStart : null;
+    });
+    api.beatMouseUp?.on((beat) => this.handleBeatClick(beat));
     api.activeBeatsChanged.on((args) => {
       const first = args?.activeBeats?.[0];
       if (!first) return;
       const barNum = (first.voice?.bar?.index ?? 0) + 1;
       const beatNum = (first.index ?? 0) + 1;
       this.beatReadoutEl.textContent = `Mesure ${barNum} · Temps ${beatNum}`;
+      if (this._pendingPausedScroll && !this.player?.playing) {
+        this._pendingPausedScroll = false;
+        this.schedulePausedCursorScroll(this.player?.position || 0);
+      }
     });
     api.playbackRangeChanged?.on((args) => this.handleScoreRangeSelection(args?.playbackRange ?? null));
     api.error.on((err) => {
@@ -1735,6 +2370,7 @@ export class TabAlignPanel {
 
     this.renderTrackCheckboxes();
     this.renderAnchorInputs();
+    this.renderScoreSections();
     this.updateTrackEmptyState();
     this.sync?.setScoreReady(true);
 
@@ -1751,10 +2387,12 @@ export class TabAlignPanel {
         if (this.offsetInput) this.offsetInput.value = String(this.globalOffsetMs);
         const startBar = parsed.alignment?.startBar ?? (parsed.syncPoints[0].barIndex + 1);
         const endBar = parsed.alignment?.endBar ?? (parsed.syncPoints[parsed.syncPoints.length - 1].barIndex + 1);
-        this.statusBadge.textContent = `Aligné · mes. ${startBar}–${endBar}`;
+        const restoredQ = Number(parsed.alignment?.quality);
+        const qTag = Number.isFinite(restoredQ) && restoredQ > 0 ? ` · ${Math.round(restoredQ * 100)} %` : '';
+        this.setStatusBadge(`Aligné${qTag} · mes. ${startBar}–${endBar}`, Number.isFinite(restoredQ) && restoredQ > 0 ? restoredQ : null);
         this.beatStatusEl.textContent = `Alignement restauré (${parsed.syncPoints.length} points).`;
       } else {
-        this.statusBadge.textContent = `Non alignée · ${this.scoreInfo.barCount} mes.`;
+        this.setStatusBadge(`Non alignée · ${this.scoreInfo.barCount} mes.`, null);
       }
       this.tabDirty = false;
       this.workspace?.renderHeader?.();
@@ -1762,7 +2400,7 @@ export class TabAlignPanel {
     }
 
     if (meta.fromServer) {
-      this.statusBadge.textContent = `Non alignée · ${this.scoreInfo.barCount} mes.`;
+      this.setStatusBadge(`Non alignée · ${this.scoreInfo.barCount} mes.`, null);
       this.renderAlignmentWarnings([{
         code: 'unsynced-loaded',
         severity: 'info',
@@ -1773,7 +2411,31 @@ export class TabAlignPanel {
       return;
     }
 
-    this.statusBadge.textContent = `Prêt · ${this.scoreInfo.barCount} mes.`;
+    // Instant pre-alignment check (duration, BPM, rhythm tracks) BEFORE running Beat This! / DTW.
+    let estDurSec = 0;
+    let playedBarCount = 0;
+    try {
+      const previewPlayed = extractPlayedBars(score, this.alphaTab);
+      playedBarCount = previewPlayed.length;
+      estDurSec = previewPlayed.reduce((acc, b) => acc + (b.expectedDurationSec || 0), 0);
+    } catch { /* ignore */ }
+    const durTag = estDurSec >= 10
+      ? ` (~${Math.floor(estDurSec / 60)}:${String(Math.round(estDurSec % 60)).padStart(2, '0')})`
+      : '';
+    this.setStatusBadge(`Prêt · ${this.scoreInfo.barCount} mes.${durTag}`, null);
+
+    const audioDurSec = this.workspace?.projectDuration?.() || this.player?.duration || 0;
+    const preWarnings = diagnosePreAlignmentWarnings({
+      audioDurationSec: audioDurSec,
+      scoreDurationSec: estDurSec,
+      audioBpm: this.workspace?.project?.bpm || 0,
+      scoreBpm: Number(score?.tempo) || 0,
+      scoreHasBass: this.scoreInfo.tracks.some((t) => t.family === 'bass'),
+      scoreHasDrums: this.scoreInfo.tracks.some((t) => t.family === 'drums'),
+      playedBarCount,
+    });
+    if (preWarnings.length) this.renderAlignmentWarnings(preWarnings);
+
     this.markTabDirty();
 
     if (this.beatGridRaw) {
@@ -1892,6 +2554,11 @@ export class TabAlignPanel {
     if (!this.playedBars?.length) {
       this.playedBars = extractPlayedBars(this.score, this.alphaTab);
     }
+    const selZone = tickRangeToSection(range, this.playedBars);
+    if (selZone) {
+      this.lastTabSelection = selZone;
+      if (this.addZoneBtn) this.addZoneBtn.textContent = `+ Zone (m. ${selZone.startBar}–${selZone.endBar})`;
+    }
     const syncPoints = this.activeSyncPoints?.length
       ? this.activeSyncPoints
       : (typeof this.score.exportFlatSyncPoints === 'function' ? this.score.exportFlatSyncPoints() : []);
@@ -1912,16 +2579,53 @@ export class TabAlignPanel {
     this.beatStatusEl.textContent = `Boucle A/B Studio définie depuis la partition (${formatSeconds(loop.start)} → ${formatSeconds(loop.end)}).`;
   }
 
+  handleBeatClick(beat) {
+    const downTick = this._beatDownTick;
+    this._beatDownTick = null;
+    if (!beat || !Number.isFinite(beat.absolutePlaybackStart) || !this.player || !this.score) return;
+    // Only seek on a simple click (same beat on pointerdown & pointerup); drags define an A/B loop via playbackRangeChanged.
+    if (downTick !== null && downTick !== beat.absolutePlaybackStart) return;
+    if (!this.playedBars?.length) {
+      try { this.playedBars = extractPlayedBars(this.score, this.alphaTab); } catch {}
+    }
+    const syncPoints = this.getActiveSyncPointsForMapping();
+    const audioSec = tickToAudioSec(beat.absolutePlaybackStart, this.playedBars, syncPoints, {
+      fallbackBpm: this.scoreInfo?.tempo || 120,
+    });
+    if (audioSec === null) return;
+    const clamped = Math.max(0, Math.min(this.player.duration || Infinity, audioSec));
+    this.player.seek(clamped);
+    this.sync?.pushCurrentPosition({force: true});
+    this.schedulePausedCursorScroll(clamped);
+  }
+
+  schedulePausedCursorScroll(sec) {
+    this._pendingPausedScroll = true;
+    if (this._pausedScrollRaf !== null) {
+      globalThis.cancelAnimationFrame?.(this._pausedScrollRaf);
+      this._pausedScrollRaf = null;
+    }
+    this._pausedScrollRaf = globalThis.requestAnimationFrame?.(() => {
+      this._pausedScrollRaf = null;
+      if (this.destroyed || !this.open || !this.score) return;
+      if (this.layoutMode === 'ribbon') {
+        this.syncRibbonScroll(sec, {force: true});
+      } else {
+        try { this.api?.scrollToCursor?.(); } catch {}
+      }
+    }) ?? null;
+  }
+
   updateClockReadout(sec) {
     if (this.clockReadoutEl) this.clockReadoutEl.textContent = `Audio : ${formatSeconds(sec)}`;
   }
 
-  syncRibbonScroll(sec) {
+  syncRibbonScroll(sec, {force = false} = {}) {
     if (this.layoutMode !== 'ribbon' || !this.open || !this.score || !this.scoreViewportEl || !this.scoreSurfaceEl) {
       return;
     }
     const playing = Boolean(this.player?.playing);
-    const seekChanged = this.lastRibbonScrollSec === null || Math.abs(sec - this.lastRibbonScrollSec) > 0.03;
+    const seekChanged = force || this.lastRibbonScrollSec === null || Math.abs(sec - this.lastRibbonScrollSec) > 0.03;
     this.lastRibbonScrollSec = sec;
     if (!playing && !seekChanged) return;
 
@@ -1948,6 +2652,10 @@ export class TabAlignPanel {
 
   destroy() {
     this.destroyed = true;
+    if (this._pausedScrollRaf !== null) {
+      globalThis.cancelAnimationFrame?.(this._pausedScrollRaf);
+      this._pausedScrollRaf = null;
+    }
     this.beatThis?.dispose();
     this.dtwWorker?.dispose();
     this.sync?.destroy();

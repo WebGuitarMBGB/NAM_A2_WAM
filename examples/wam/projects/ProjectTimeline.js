@@ -29,8 +29,8 @@ export class ProjectTimeline {
   // onMove(id, index): reorder; onSeek(seconds); onLoop({start, end}): a drawn loop region;
   // onTake(id, value): a version picked in the track's take selector (see setTakes);
   // createRenderer(options): a WaveSurfer renderer.
-  constructor(list, {root, ruler, onSelect, onChange, onEdit, onDelete, onSeparate, onGestureStart, onGestureEnd, onMonitor, onArm, onMove, onSeek, onLoop, onRetry, onTake, createRenderer}) {
-    Object.assign(this, {list, root, ruler, onSelect, onChange, onEdit, onDelete, onSeparate, onGestureStart, onGestureEnd, onMonitor, onArm, onMove, onSeek, onLoop, onRetry, onTake, createRenderer});
+  constructor(list, {root, ruler, onSelect, onChange, onEdit, onDelete, onSeparate, onGestureStart, onGestureEnd, onMonitor, onArm, onMove, onSeek, onLoop, onLoopPreview, onRetry, onTake, createRenderer}) {
+    Object.assign(this, {list, root, ruler, onSelect, onChange, onEdit, onDelete, onSeparate, onGestureStart, onGestureEnd, onMonitor, onArm, onMove, onSeek, onLoop, onLoopPreview, onRetry, onTake, createRenderer});
     this.rows = new Map();
     this.takes = new Map();
     globalThis.addEventListener?.('nam-appearance-change', () => {
@@ -55,12 +55,13 @@ export class ProjectTimeline {
     this.loading = new Map(); // track id -> its download (ProjectPlayer.trackProgress) while it loads
     this.length = {bars: 16, seconds: 32};
     this.position = 0;
+    this.zoom = 1;
     this.loopHandles = new LoopAnchors({
       surface: ruler, root, duration: () => this.length.seconds, minimum: .05,
       step: () => this.length.seconds / this.length.bars,
       resize: (loop, anchor, seconds, free) => resizeLoop(loop, anchor, seconds, this.length, {free}),
       draw: (from, to, free) => snapLoop(from, to, this.length, {free}),
-      formatTime: formatClock, onSeek, onLoop,
+      formatTime: formatClock, onSeek, onLoop, onPreview: onLoopPreview,
     });
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => { this.renderRuler(); for (const id of this.rows.keys()) if (this.waves.get(id)?.live) this.drawWave(id); }).observe(ruler);
   }
@@ -130,6 +131,16 @@ export class ProjectTimeline {
   }
 
   setLoop(loop) { this.loopHandles.setLoop(loop); }
+  setZoom(scale) {
+    const next = Math.max(1, Math.min(8, Number(scale) || 1));
+    this.zoom = next;
+    this.root?.style?.setProperty('--timeline-zoom', String(next));
+    this.renderRuler();
+    for (const [id, row] of this.rows) {
+      row.renderer?.destroy(); row.renderer = null;
+      this.drawWave(id);
+    }
+  }
 
   // The timeline's length ({bars, seconds}, from timelineLength()).
   setLength(length) {

@@ -1,12 +1,12 @@
 // TA4/V2 Web Worker: runs multi-stem FFT feature extraction, automatic beat-phase selection,
 // and forward Jump-DTW off the main thread.
-import {extractAudioBarFeatures, shiftDownbeatsByBeats} from './TabAudioFeatures.js?v=20261202';
-import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase} from './TabAlignDtw.js?v=20261202';
+import {extractAudioBarFeatures, shiftDownbeatsByBeats} from './TabAudioFeatures.js?v=20261210b';
+import {alignBarsSubsequenceDtw, alignWithAutoBeatPhase} from './TabAlignDtw.js?v=20261210b';
 
 let cachedAudioBars = null;
 let cachedScoreBars = null;
 let cachedBeatsSec = null;
-let cachedFlags = {useBass: true, useDrums: true, useHarmony: false};
+let cachedFlags = {useBass: true, useDrums: true, useHarmony: false, useVocals: false};
 
 self.onmessage = ({data: req}) => {
   const {id, action} = req;
@@ -25,6 +25,7 @@ self.onmessage = ({data: req}) => {
           bassPcm: req.bassPcm ?? null,
           drumsPcm: req.drumsPcm ?? null,
           otherPcm: req.otherPcm ?? null,
+          vocalsPcm: req.vocalsPcm ?? null,
           sampleRate: req.sampleRate,
           downbeatsSec: candidateDownbeats,
           offsetSec: req.offsetSec ?? 0,
@@ -36,7 +37,10 @@ self.onmessage = ({data: req}) => {
           scoreHasBass: Boolean(req.scoreHasBass),
           scoreHasDrums: Boolean(req.scoreHasDrums),
           scoreHasHarmony: Boolean(req.scoreHasHarmony),
+          scoreHasVocals: Boolean(req.scoreHasVocals),
           preferEarlyStart: Boolean(req.preferEarlyStart),
+          allowAudioSubsequenceStart: Boolean(req.allowAudioSubsequenceStart),
+          fullScoreBars: req.fullScoreBars ?? null,
           enableJumps: Boolean(req.enableJumps),
           lockedAnchor: req.lockedAnchor ?? null,
           globalOffsetSec: req.globalOffsetSec ?? 0,
@@ -45,7 +49,7 @@ self.onmessage = ({data: req}) => {
       const tEnd = performance.now();
 
       const audioFeat = run._audioFeat ?? {bars: []};
-      const flags = run._flags ?? {useBass: true, useDrums: true, useHarmony: false};
+      const flags = run._flags ?? {useBass: true, useDrums: true, useHarmony: false, useVocals: false};
       delete run._audioFeat;
       delete run._flags;
 
@@ -55,6 +59,8 @@ self.onmessage = ({data: req}) => {
       cachedFlags = {
         ...flags,
         preferEarlyStart: Boolean(req.preferEarlyStart),
+        allowAudioSubsequenceStart: Boolean(req.allowAudioSubsequenceStart),
+        fullScoreBars: req.fullScoreBars ?? null,
         enableJumps: Boolean(req.enableJumps),
       };
 
@@ -66,6 +72,7 @@ self.onmessage = ({data: req}) => {
           usedBass: cachedFlags.useBass,
           usedDrums: cachedFlags.useDrums,
           usedHarmony: cachedFlags.useHarmony,
+          usedVocals: Boolean(cachedFlags.useVocals),
           timing: {totalMs: tEnd - t0},
         },
       });
@@ -92,6 +99,7 @@ self.onmessage = ({data: req}) => {
           usedBass: cachedFlags.useBass,
           usedDrums: cachedFlags.useDrums,
           usedHarmony: cachedFlags.useHarmony,
+          usedVocals: Boolean(cachedFlags.useVocals),
           timing: {totalMs: tEnd - t0},
         },
       });

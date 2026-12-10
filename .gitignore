@@ -48,3 +48,9 @@ __pycache__/
 
 # Local tab-alignment benchmark audio/GP media (copyrighted assets stay local)
 /benchmarks/tab-align/media/
+
+# Local WAC 2027 LaTeX paper draft
+/wac27-latex-paper/
+
+# Local pop/rock/blues evaluation dataset (commercial audio/GP stays local)
+/dataset/
