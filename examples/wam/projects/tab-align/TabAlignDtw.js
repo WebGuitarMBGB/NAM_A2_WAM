@@ -362,6 +362,7 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
   allowAudioSubsequenceStart = false,
   fullScoreBars = null,
   lockedAnchor = null, // {audioBarIndex, playIndex}
+  lockedAnchors = null, // Array<{audioBarIndex, playIndex}>
   globalOffsetSec = 0,
   beatsSec = null,
   maxCandidates = 5,
@@ -376,11 +377,17 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
   const effectiveDrums = Boolean(useDrums);
   const effectiveHarmony = Boolean(useHarmony);
   const effectiveVocals = Boolean(useVocals);
+  const activeAnchors = Array.isArray(lockedAnchors) && lockedAnchors.length
+    ? lockedAnchors.filter((a) => Number.isInteger(a?.audioBarIndex) && Number.isInteger(a?.playIndex))
+    : (lockedAnchor && Number.isInteger(lockedAnchor.audioBarIndex) && Number.isInteger(lockedAnchor.playIndex) ? [lockedAnchor] : []);
+  const anchorByAudioRow = new Map();
+  for (const a of activeAnchors) anchorByAudioRow.set(a.audioBarIndex, a.playIndex);
+  const hasLockedAnchors = anchorByAudioRow.size > 0;
   // Section-search mode (free start on audio i, match all M GP bars) only applies when
   // audio has at least as many bars as the GP section (N >= M). If the user drew a shorter
   // A/B loop (N < M, e.g. 20-bar solo inside a 38-bar "Solo+Outro" GP section), automatically
   // use standard Subsequence DTW so the N audio bars align 1:1 to the matching N GP bars!
-  const audioSubseqMode = Boolean(allowAudioSubsequenceStart && !lockedAnchor && N >= M);
+  const audioSubseqMode = Boolean(allowAudioSubsequenceStart && !hasLockedAnchors && N >= M);
   const transposeRefScoreBars = allowAudioSubsequenceStart
     ? (Array.isArray(fullScoreBars) && fullScoreBars.length ? fullScoreBars : null)
     : scoreBars;
@@ -410,9 +417,12 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
         vocalsWeight,
         tempoWeight,
       });
-      // Enforce locked anchor if provided: prohibit mismatched columns at the locked audio row.
-      if (lockedAnchor && i === lockedAnchor.audioBarIndex && j !== lockedAnchor.playIndex) {
-        c = 1e6;
+      // Enforce locked anchor(s) if provided: prohibit mismatched columns at each locked audio row.
+      if (hasLockedAnchors) {
+        const expectedPlay = anchorByAudioRow.get(i);
+        if (expectedPlay !== undefined && j !== expectedPlay) {
+          c = 1e6;
+        }
       }
       costMatrix[i * M + j] = c;
     }
@@ -432,7 +442,7 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
     ptr[0] = 0;
   } else {
     for (let j = 0; j < M; j++) {
-      const startPrior = preferEarlyStart && !lockedAnchor && j > 1 ? 0.35 * (j - 1) : 0;
+      const startPrior = preferEarlyStart && !hasLockedAnchors && j > 1 ? 0.35 * (j - 1) : 0;
       dp[j] = costMatrix[j] + startPrior;
       ptr[j] = 0;
     }
@@ -601,7 +611,8 @@ export function alignBarsSubsequenceDtw(audioBars, scoreBars, {
     barQuality: best.barQuality,
     jumps: best.jumps,
     detectedSemitoneShift,
-    lockedAnchor: lockedAnchor ? {...lockedAnchor} : null,
+    lockedAnchor: activeAnchors.length ? {...activeAnchors[0]} : null,
+    lockedAnchors: activeAnchors.map((a) => ({...a})),
   };
 }
 
@@ -623,6 +634,7 @@ export function alignWithAutoBeatPhase({
   const canTestPhases = Boolean(
     enableAutoPhase
     && !dtwOptions.lockedAnchor
+    && !(Array.isArray(dtwOptions.lockedAnchors) && dtwOptions.lockedAnchors.length)
     && typeof shiftDownbeats === 'function'
     && Array.isArray(downbeatsSec)
     && downbeatsSec.length >= 6

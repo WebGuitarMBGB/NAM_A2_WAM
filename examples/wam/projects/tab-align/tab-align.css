@@ -410,6 +410,18 @@
   background: rgba(34, 197, 94, 0.24);
 }
 
+.tab-align-btn-danger {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+}
+
+.tab-align-btn-danger:hover {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.24);
+  color: #fecaca;
+}
+
 .tab-align-actions {
   display: flex;
   flex-wrap: wrap;

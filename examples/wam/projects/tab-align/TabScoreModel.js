@@ -438,3 +438,23 @@ export function mergeSectionSyncPoints(existingSyncPoints = [], sectionSyncPoint
   }
   return merged;
 }
+
+// Remove all sync points belonging to a section's [startPlayIndex, endPlayIndex] playback range.
+export function removeSectionSyncPoints(existingSyncPoints = [], section = null, playedBars = []) {
+  const prev = Array.isArray(existingSyncPoints) ? existingSyncPoints.filter(Boolean) : [];
+  if (!prev.length || !section) return prev;
+  const startIdx = Number(section.startPlayIndex);
+  const endIdx = Number(section.endPlayIndex);
+  if (!Number.isFinite(startIdx) || !Number.isFinite(endIdx) || endIdx < startIdx) return prev;
+
+  const playOrder = new Map();
+  for (let i = 0; i < (playedBars?.length ?? 0); i++) {
+    const pb = playedBars[i];
+    playOrder.set(`${pb.barIndex}:${pb.barOccurence ?? 0}`, pb.playIndex ?? i);
+  }
+  return prev.filter((pt) => {
+    const idx = playOrder.get(`${pt.barIndex}:${pt.barOccurence ?? 0}`);
+    const pIdx = idx !== undefined ? idx : (Number(pt.barIndex) || 0);
+    return pIdx < startIdx || pIdx > endIdx;
+  });
+}

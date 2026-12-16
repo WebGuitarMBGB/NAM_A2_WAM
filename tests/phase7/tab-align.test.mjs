@@ -12,6 +12,7 @@ import {
   formatTuning,
   mergeSectionSyncPoints,
   midiNoteToName,
+  removeSectionSyncPoints,
   tickRangeToAudioLoop,
   tickRangeToSection,
   toAlphaTabSyncPoints,
@@ -1293,4 +1294,46 @@ test('V2 multi-zone mergeSectionSyncPoints preserves earlier/later zones and tic
   for (let i = 1; i < merged.length; i++) {
     assert.ok(merged[i].millisecondOffset > merged[i - 1].millisecondOffset);
   }
+
+  // Removing the custom Solo zone strips ONLY its syncPoints while keeping Intro + Outro intact!
+  const afterDelete = removeSectionSyncPoints(merged, custom, playedBars);
+  assert.deepEqual(afterDelete.map((p) => p.barIndex), [0, 1, 2, 98]);
+
+  // Multi-anchor lockedAnchors[] forces DTW path through EVERY locked (audioBarIndex, playIndex).
+  const groove = (idx, startSec = idx * 2) => ({
+    index: idx, playIndex: idx, barIndex: idx, barOccurence: 0,
+    startSec, endSec: startSec + 2, expectedDurationSec: 2, relDuration: 1, timeSignatureNumerator: 4,
+    bassChroma: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bassOnsets: [1, 0, 0, 0], bassActivity: 1,
+    drumKick: [1, 0, 0, 0], drumSnare: [0, 1, 0, 1], drumHat: [0.5, 0.5, 0.5, 0.5], drumOnsets: [0.5, 0.5, 0.5, 0.5], drumActivity: 1,
+  });
+  const aBars = Array.from({length: 12}, (_, i) => groove(i, i * 2));
+  const sBars = Array.from({length: 15}, (_, j) => groove(j, 0));
+  const multiLock = alignBarsSubsequenceDtw(aBars, sBars, {
+    useBass: true, useDrums: true,
+    lockedAnchors: [{audioBarIndex: 2, playIndex: 4}, {audioBarIndex: 8, playIndex: 10}],
+  });
+  assert.equal(multiLock.valid, true);
+  assert.equal(multiLock.lockedAnchors.length, 2);
+  assert.ok(multiLock.syncPoints.some((p) => p.barIndex === 4 && p.millisecondOffset === 4000));
+  assert.ok(multiLock.syncPoints.some((p) => p.barIndex === 10 && p.millisecondOffset === 16000));
+
+  // Exact tail-point override (e.g. live rubato cadenza past Beat This!'s last downbeat):
+  // moving barIndex 98 from 210000 ms to 216500 ms and adding barIndex 99 at 221000 ms keeps all earlier bars intact.
+  const tail1 = mergeSectionSyncPoints(
+    afterDelete.filter((p) => p.barIndex !== 98),
+    [{barIndex: 98, barPosition: 0, barOccurence: 0, millisecondOffset: 216500}],
+    playedBars,
+  );
+  const tail2 = mergeSectionSyncPoints(
+    tail1,
+    [{barIndex: 99, barPosition: 0, barOccurence: 0, millisecondOffset: 221000}],
+    playedBars,
+  );
+  assert.deepEqual(tail2.map((p) => [p.barIndex, p.millisecondOffset]), [
+    [0, 7000],
+    [1, 9000],
+    [2, 11000],
+    [98, 216500],
+    [99, 221000],
+  ]);
 });

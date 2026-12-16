@@ -62,6 +62,8 @@ export class TabExternalSync {
       },
       pause() {
         if (self.destroyed || self.syncingFromStudio || !self.player) return;
+        // Ignore unsolicited pause emitted by alphaTab when Studio plays/seeks past a shorter score's end.
+        if (self.lastStudioPushAt && (Date.now() - self.lastStudioPushAt) < 150 && self.lastPushedMs > 0) return;
         self.syncingFromAlphaTab = true;
         try {
           if (self.player.playing) self.player.pause();
@@ -72,6 +74,8 @@ export class TabExternalSync {
       seekTo(timeMs) {
         if (self.destroyed || self.syncingFromStudio || !self.player) return;
         if (!Number.isFinite(timeMs)) return;
+        // Ignore unsolicited backward clamp/rewind emitted by alphaTab right after Studio seeks past score end.
+        if (self.lastStudioPushAt && (Date.now() - self.lastStudioPushAt) < 150 && self.lastPushedMs !== null && timeMs < self.lastPushedMs) return;
         const seconds = Math.max(0, timeMs / 1000);
         self.syncingFromAlphaTab = true;
         try {
@@ -215,10 +219,15 @@ export class TabExternalSync {
     // Always push on force, on backward jump (A/B loop wrap or seek), or when changed.
     if (!force && this.lastPushedMs !== null && timeMs === this.lastPushedMs) return;
     this.lastPushedMs = timeMs;
+    const prevSyncing = this.syncingFromStudio;
+    this.syncingFromStudio = true;
+    this.lastStudioPushAt = Date.now();
     try {
       output.updatePosition(timeMs);
     } catch {
       // Ignore transient alphaTab player init errors.
+    } finally {
+      this.syncingFromStudio = prevSyncing;
     }
     this.onTick?.(timeMs / 1000);
   }

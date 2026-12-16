@@ -344,7 +344,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
   border-bottom: 1px solid var(--tl-border-subtle); }
 /* The header column of the ruler holds Add track, so it stays in reach with the sticky ruler. */
 /* Left padding: the + icon (inside the ghost button's own padding) lines up with the track icons below. */
-.project-ruler-head { position: sticky; left: 0; z-index: 6; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 5px; background: var(--tl-bg); border-right: 1px solid var(--tl-border-subtle); }
+.project-ruler-head { position: sticky; left: 0; z-index: 7; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 5px; background: var(--tl-bg); border-right: 1px solid var(--tl-border-subtle); }
 .project-ruler-track { padding: 0 18px; }
 .project-ruler { position: relative; height: 100%; color: var(--tl-text-muted); font: 500 10px var(--tl-font-mono); cursor: pointer; touch-action: none;
   user-select: none; }
@@ -371,7 +371,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
   background: var(--tl-accent); pointer-events: none; }
 .track-row.drop-before::before { top: -1px; }
 .track-row.drop-after::after { bottom: -1px; }
-.track-label { position: sticky; left: 0; z-index: 4; display: flex; gap: var(--tl-space-3); min-width: 0; padding: 12px 14px 12px 16px; background: var(--tl-surface-1); border-right: 1px solid var(--tl-border-subtle); }
+.track-label { position: sticky; left: 0; z-index: 5; display: flex; gap: var(--tl-space-3); min-width: 0; padding: 12px 14px 12px 16px; background: var(--tl-surface-1); border-right: 1px solid var(--tl-border-subtle); }
 .track-row:hover .track-label { background: var(--tl-surface-2); }
 .track-row.selected .track-label { background: var(--tl-accent-tint-strong); }
 .track-icon { flex: none; display: grid; place-items: center; color: var(--tl-text-2); }
@@ -454,7 +454,7 @@ body[data-rack-dock="collapsed"] .rack-dock-toggle { transform: rotate(180deg); 
 /* One overlay over the ruler and every track draws the playhead and the A/B lines without a break between
    rows. Same grid and lane inset as the rows; above the sticky ruler, and never in the way of a click. */
 .project-timeline-body { position: relative; min-width: 100%; width: calc(var(--timeline-zoom, 1) * 100%); }
-.timeline-overlay { position: absolute; inset: 0; z-index: 7; display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); pointer-events: none; }
+.timeline-overlay { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); pointer-events: none; }
 .timeline-overlay-lane { position: relative; margin: 0 18px; }
 .timeline-line { position: absolute; top: 0; bottom: 0; width: 1px; }
 .timeline-playhead { left: calc(var(--playhead) * 100%); background: var(--tl-accent); box-shadow: 0 0 6px var(--tl-accent-glow); }
